@@ -1,22 +1,17 @@
 import { Suspense } from 'react';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
+import { verifySession } from '../../lib/session';
 import Navbar from '../components/Navbar';
 import { SessionUser } from '../components/NavbarClient';
 import CartPageClient from './CartPageClient';
 
+export const dynamic = 'force-dynamic';
+
 async function CartContent() {
   const cookieStore = await cookies();
   const raw = cookieStore.get('user_session')?.value;
-  let user: SessionUser = null;
-
-  if (raw) {
-    try {
-      user = JSON.parse(raw);
-    } catch {
-      user = null;
-    }
-  }
+  const user = verifySession<SessionUser>(raw);
 
   if (!user) {
     redirect('/login?reason=cart');
