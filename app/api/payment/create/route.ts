@@ -1,22 +1,41 @@
 import { NextResponse } from 'next/server';
+import { cookies } from 'next/headers';
 import { db } from '../../../../prisma/db';
+import { verifySession } from '../../../../lib/session';
 
 type CheckoutItemInput = {
   productId: number;
-  name: string;
-  price: number;
   size: string;
   quantity: number;
 };
 
+type UserSessionPayload = {
+  id: number;
+  npm: string;
+  name: string;
+};
+
+const ALLOWED_REGIONS = ['Depok', 'Karawaci', 'Kalimalang', 'Cengkareng'];
+
 export async function POST(req: Request) {
   try {
+    const cookieStore = await cookies();
+    const userSession = verifySession<UserSessionPayload>(
+      cookieStore.get('user_session')?.value
+    );
+
+    if (!userSession?.npm) {
+      return NextResponse.json(
+        { error: 'Sesi login tidak valid. Silakan masuk dengan NPM terlebih dahulu.' },
+        { status: 401 }
+      );
+    }
+
     const body = await req.json();
     const {
       items,
       region,
       customerName,
-      npm,
       kelas,
       whatsapp,
       notes,
@@ -24,27 +43,91 @@ export async function POST(req: Request) {
       items: CheckoutItemInput[];
       region: string;
       customerName: string;
-      npm: string;
       kelas: string;
       whatsapp: string;
       notes?: string;
     } = body;
 
-    if (!items || items.length === 0) {
+    if (!Array.isArray(items) || items.length === 0) {
       return NextResponse.json(
         { error: 'Keranjang belanja masih kosong.' },
         { status: 400 }
       );
     }
 
-    if (!customerName || !npm || !kelas || !whatsapp) {
+    const cleanName = String(customerName || '').trim();
+    const cleanKelas = String(kelas || '').trim().toUpperCase();
+    const cleanWhatsapp = String(whatsapp || '').trim();
+    const cleanRegion = ALLOWED_REGIONS.includes(region) ? region : 'Depok';
+    const cleanNotes = notes ? String(notes).trim().slice(0, 300) : null;
+
+    if (!cleanName || !cleanKelas || !cleanWhatsapp) {
       return NextResponse.json(
-        { error: 'Nama, NPM, Kelas, dan WhatsApp wajib diisi.' },
+        { error: 'Nama, Kelas, dan WhatsApp wajib diisi.' },
         { status: 400 }
       );
     }
 
-    const totalAmount = items.reduce(
+    // Validasi setiap item & ambil harga asli langsung dari database Neon
+    const verifiedItems: {
+      productId: number;
+      name: string;
+      price: number;
+      size: string;
+      quantity: number;
+      isPreOrder: boolean;
+      currentStock: number;
+    }[] = [];
+
+    for (const rawItem of items) {
+      const productId = Number(rawItem.productId);
+      const quantity = Number(rawItem.quantity);
+      const size = String(rawItem.size || 'Standar').trim().slice(0, 20);
+
+      if (!Number.isInteger(productId) || productId <= 0) {
+        return NextResponse.json(
+          { error: 'ID produk tidak valid.' },
+          { status: 400 }
+        );
+      }
+
+      if (!Number.isInteger(quantity) || quantity < 1 || quantity > 50) {
+        return NextResponse.json(
+          { error: 'Jumlah pembelian tiap produk harus antara 1 sampai 50.' },
+          { status: 400 }
+        );
+      }
+
+      const product = await db.orm.public.Product.where({ id: productId }).first();
+
+      if (!product || !product.isActive) {
+        return NextResponse.json(
+          { error: 'Salah satu produk sudah tidak tersedia di katalog.' },
+          { status: 400 }
+        );
+      }
+
+      if (!product.isPreOrder && product.stock < quantity) {
+        return NextResponse.json(
+          {
+            error: `Stok "${product.name}" tidak mencukupi (tersisa ${product.stock}).`,
+          },
+          { status: 400 }
+        );
+      }
+
+      verifiedItems.push({
+        productId: product.id,
+        name: product.name,
+        price: product.price,
+        size,
+        quantity,
+        isPreOrder: product.isPreOrder,
+        currentStock: product.stock,
+      });
+    }
+
+    const totalAmount = verifiedItems.reduce(
       (sum, item) => sum + item.price * item.quantity,
       0
     );
@@ -59,12 +142,12 @@ export async function POST(req: Request) {
 
     const createdOrder = await db.orm.public.Order.create({
       orderCode,
-      customerName,
-      npm,
-      kelas,
-      whatsapp,
-      deliveryMethod: region || 'Depok',
-      notes: notes || null,
+      customerName: cleanName,
+      npm: userSession.npm,
+      kelas: cleanKelas,
+      whatsapp: cleanWhatsapp,
+      deliveryMethod: cleanRegion,
+      notes: cleanNotes,
       totalAmount,
       status: 'PENDING',
     });
@@ -80,59 +163,57 @@ export async function POST(req: Request) {
       );
     }
 
-    for (const item of items) {
+    for (const item of verifiedItems) {
       await db.orm.public.OrderItem.create({
         orderId,
         productId: item.productId,
-        size: item.size || 'Standar',
+        size: item.size,
         quantity: item.quantity,
         price: item.price,
       });
 
-      const product = await db.orm.public.Product.where({
-        id: item.productId,
-      }).first();
-
-      if (product && (!product.isPreOrder || product.stock >= item.quantity)) {
-        await db.orm.public.Product.where({ id: product.id }).update({
-          stock: Math.max(0, product.stock - item.quantity),
+      if (!item.isPreOrder || item.currentStock >= item.quantity) {
+        await db.orm.public.Product.where({ id: item.productId }).update({
+          stock: Math.max(0, item.currentStock - item.quantity),
         });
       }
     }
 
-    // Jika MIDTRANS_SERVER_KEY tersedia di .env, minta Snap Token asli ke Midtrans Sandbox
+    // Jika MIDTRANS_SERVER_KEY tersedia di .env, minta Snap Token asli ke Midtrans
     const serverKey = process.env.MIDTRANS_SERVER_KEY;
     let snapToken: string | null = null;
 
     if (serverKey && !serverKey.includes('ISI_KEY')) {
+      const isSandbox = serverKey.startsWith('SB-');
+      const snapBaseUrl = isSandbox
+        ? 'https://app.sandbox.midtrans.com/snap/v1/transactions'
+        : 'https://app.midtrans.com/snap/v1/transactions';
+
       const authHeader = Buffer.from(`${serverKey}:`).toString('base64');
-      const midtransRes = await fetch(
-        'https://app.sandbox.midtrans.com/snap/v1/transactions',
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            Accept: 'application/json',
-            Authorization: `Basic ${authHeader}`,
+      const midtransRes = await fetch(snapBaseUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json',
+          Authorization: `Basic ${authHeader}`,
+        },
+        body: JSON.stringify({
+          transaction_details: {
+            order_id: orderCode,
+            gross_amount: totalAmount,
           },
-          body: JSON.stringify({
-            transaction_details: {
-              order_id: orderCode,
-              gross_amount: totalAmount,
-            },
-            customer_details: {
-              first_name: customerName,
-              phone: whatsapp,
-            },
-            item_details: items.map((i) => ({
-              id: String(i.productId),
-              price: i.price,
-              quantity: i.quantity,
-              name: `${i.name} (${i.size})`.slice(0, 50),
-            })),
-          }),
-        }
-      );
+          customer_details: {
+            first_name: cleanName,
+            phone: cleanWhatsapp,
+          },
+          item_details: verifiedItems.map((i) => ({
+            id: String(i.productId),
+            price: i.price,
+            quantity: i.quantity,
+            name: `${i.name} (${i.size})`.slice(0, 50),
+          })),
+        }),
+      });
 
       if (midtransRes.ok) {
         const snapData = await midtransRes.json();
