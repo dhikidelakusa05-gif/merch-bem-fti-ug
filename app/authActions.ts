@@ -152,6 +152,57 @@ export async function loginStudent(
   return null;
 }
 
+export async function resetPassword(
+  _prevState: AuthActionState,
+  formData: FormData
+): Promise<AuthActionState> {
+  const npm = String(formData.get('npm') || '').trim();
+  const email = String(formData.get('email') || '').trim().toLowerCase();
+  const newPassword = String(formData.get('newPassword') || '');
+  const confirmPassword = String(formData.get('confirmPassword') || '');
+
+  if (!npm || !email || !newPassword || !confirmPassword) {
+    return { error: 'Semua kolom wajib diisi.' };
+  }
+
+  if (newPassword.length < 6) {
+    return { error: 'Password baru minimal 6 karakter.' };
+  }
+
+  if (newPassword !== confirmPassword) {
+    return { error: 'Konfirmasi password baru tidak cocok.' };
+  }
+
+  let isResetSuccess = false;
+
+  try {
+    const user = await db.orm.public.User.where({ npm }).first();
+
+    if (!user || user.email.trim().toLowerCase() !== email) {
+      return {
+        error: 'Kombinasi NPM dan Email tidak ditemukan. Periksa kembali data Anda.',
+      };
+    }
+
+    const hashedPassword = await bcrypt.hash(newPassword, 10);
+
+    await db.orm.public.User.where({ id: user.id }).update({
+      password: hashedPassword,
+    });
+
+    isResetSuccess = true;
+  } catch (err) {
+    console.error('Reset password error:', err);
+    return { error: 'Terjadi kesalahan pada server saat memperbarui password.' };
+  }
+
+  if (isResetSuccess) {
+    redirect('/login?reset=success');
+  }
+
+  return null;
+}
+
 export async function logoutStudent() {
   const cookieStore = await cookies();
   cookieStore.delete('user_session');

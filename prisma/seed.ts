@@ -5,17 +5,19 @@ async function main() {
   console.log('🌱 Memulai proses seeding database BEM FTI UG...');
 
   // 1. Buat akun Admin pertama (password di-hash dengan bcrypt)
-  const bismittajirmelintir = await bcrypt.hash('adminbemfti123', 10);
+  const adminPassword = await bcrypt.hash('bismittajirmelintir', 10);
 
   const admin = await db.orm.public.Admin.upsert({
     create: {
-      username: 'admin',
-      password: bismittajirmelintir,
+      username: 'dhikidelakusa09092004',
+      password: adminPassword,
       name: 'Admin BEM FTI UG',
     },
-    update: {},
+    update: {
+      password: adminPassword,
+    },
     conflictOn: {
-      username: 'admin',
+      username: 'dhikidelakusa09092004',
     },
   });
 
