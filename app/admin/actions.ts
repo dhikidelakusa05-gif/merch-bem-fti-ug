@@ -5,11 +5,24 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { revalidatePath } from 'next/cache';
 import { db } from '../../prisma/db';
+import { signSession, verifySession } from '../../lib/session';
 
 export type ActionState = {
   error?: string;
   success?: string;
 } | null;
+
+type AdminSessionPayload = {
+  id: number;
+  username: string;
+  name: string;
+};
+
+async function requireAdmin(): Promise<AdminSessionPayload | null> {
+  const cookieStore = await cookies();
+  const token = cookieStore.get('admin_session')?.value;
+  return verifySession<AdminSessionPayload>(token);
+}
 
 // 1. Proses Login Admin
 export async function loginAdmin(
@@ -40,7 +53,7 @@ export async function loginAdmin(
     const cookieStore = await cookies();
     cookieStore.set(
       'admin_session',
-      JSON.stringify({ id: admin.id, username: admin.username, name: admin.name }),
+      signSession({ id: admin.id, username: admin.username, name: admin.name }),
       {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
@@ -75,16 +88,26 @@ export async function createProduct(
   _prevState: ActionState,
   formData: FormData
 ): Promise<ActionState> {
+  const admin = await requireAdmin();
+  if (!admin) {
+    return { error: 'Sesi admin tidak valid. Silakan login ulang.' };
+  }
+
   const name = String(formData.get('name') || '').trim();
   const description = String(formData.get('description') || '').trim();
   const category = String(formData.get('category') || 'Apparel').trim();
   const price = Number(formData.get('price') || 0);
   const stock = Number(formData.get('stock') || 0);
-  const imageUrl = String(formData.get('imageUrl') || '').trim() || '/images/placeholder.jpg';
+  const imageUrl =
+    String(formData.get('imageUrl') || '').trim() || '/images/placeholder.jpg';
   const isPreOrder = formData.get('isPreOrder') === 'on';
 
   if (!name || price <= 0) {
     return { error: 'Nama produk dan harga (lebih dari 0) wajib diisi.' };
+  }
+
+  if (imageUrl.length > 1_500_000) {
+    return { error: 'Ukuran gambar terlalu besar. Gunakan file yang lebih ringan.' };
   }
 
   const baseSlug = name
@@ -117,8 +140,13 @@ export async function createProduct(
 
 // 4. Ubah Status Aktif / Sembunyikan Produk di Katalog
 export async function toggleProductStatus(formData: FormData) {
+  const admin = await requireAdmin();
+  if (!admin) return;
+
   const id = Number(formData.get('id'));
   const currentActive = formData.get('isActive') === 'true';
+
+  if (!id) return;
 
   await db.orm.public.Product.where({ id }).update({
     isActive: !currentActive,
@@ -130,7 +158,11 @@ export async function toggleProductStatus(formData: FormData) {
 
 // 5. Hapus Produk
 export async function deleteProduct(formData: FormData) {
+  const admin = await requireAdmin();
+  if (!admin) return;
+
   const id = Number(formData.get('id'));
+  if (!id) return;
 
   await db.orm.public.Product.where({ id }).delete();
 
@@ -140,14 +172,19 @@ export async function deleteProduct(formData: FormData) {
 
 // 6. Ubah Status Pesanan Mahasiswa (PENDING / LUNAS / SELESAI / BATAL)
 export async function updateOrderStatus(formData: FormData) {
+  const admin = await requireAdmin();
+  if (!admin) return;
+
   const id = Number(formData.get('id'));
   const status = String(formData.get('status') || 'PENDING');
+  const allowedStatuses = ['PENDING', 'LUNAS', 'SELESAI', 'BATAL'];
 
-  if (!id) return;
+  if (!id || !allowedStatuses.includes(status)) return;
 
   await db.orm.public.Order.where({ id }).update({
     status,
   });
 
   revalidatePath('/admin');
+  revalidatePath('/pesanan');
 }

@@ -3,6 +3,7 @@ import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import Link from 'next/link';
 import { db } from '../../prisma/db';
+import { verifySession } from '../../lib/session';
 import {
   logoutAdmin,
   toggleProductStatus,
@@ -42,19 +43,17 @@ function getStatusBadge(status: string) {
 
 async function AdminDashboardContent() {
   const cookieStore = await cookies();
-  const sessionCookie = cookieStore.get('admin_session');
+  const adminSession = verifySession<{
+    id: number;
+    username: string;
+    name: string;
+  }>(cookieStore.get('admin_session')?.value);
 
-  if (!sessionCookie) {
+  if (!adminSession) {
     redirect('/admin/login');
   }
 
-  let adminName = 'Admin BEM FTI UG';
-  try {
-    const parsed = JSON.parse(sessionCookie.value);
-    if (parsed?.name) adminName = parsed.name;
-  } catch {
-    redirect('/admin/login');
-  }
+  const adminName = adminSession.name || 'Admin BEM FTI UG';
 
   const [products, rawOrders, orderItems] = await Promise.all([
     db.orm.public.Product.all(),

@@ -4,6 +4,7 @@ import bcrypt from 'bcryptjs';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { db } from '../prisma/db';
+import { signSession } from '../lib/session';
 
 export type AuthActionState = {
   error?: string;
@@ -62,7 +63,7 @@ export async function registerStudent(
     const cookieStore = await cookies();
     cookieStore.set(
       'user_session',
-      JSON.stringify({
+      signSession({
         id: created.id,
         name: created.name,
         email: created.email,
@@ -122,7 +123,7 @@ export async function loginStudent(
     const cookieStore = await cookies();
     cookieStore.set(
       'user_session',
-      JSON.stringify({
+      signSession({
         id: user.id,
         name: user.name,
         email: user.email,
