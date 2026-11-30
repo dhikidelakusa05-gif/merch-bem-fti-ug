@@ -1,12 +1,18 @@
 import { Suspense } from 'react';
 import { cookies } from 'next/headers';
 import { db } from '../prisma/db';
+import { verifySession } from '../lib/session';
 import Navbar from './components/Navbar';
 import ProductGridWithCheckout from './ProductGridWithCheckout';
 
+export const dynamic = 'force-dynamic';
+
 async function ProductCatalog() {
   const cookieStore = await cookies();
-  const isLoggedIn = Boolean(cookieStore.get('user_session')?.value);
+  const user = verifySession<{ id: number }>(
+    cookieStore.get('user_session')?.value
+  );
+  const isLoggedIn = Boolean(user);
 
   const rawProducts = await db.orm.public.Product.where({ isActive: true }).all();
 

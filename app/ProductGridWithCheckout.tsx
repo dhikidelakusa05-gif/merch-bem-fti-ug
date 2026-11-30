@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from './context/CartContext';
@@ -34,8 +34,26 @@ export default function ProductGridWithCheckout({
 }) {
   const router = useRouter();
   const { addToCart } = useCart();
+  const [loggedIn, setLoggedIn] = useState(isLoggedIn);
   const [selectedSizes, setSelectedSizes] = useState<Record<number, string>>({});
   const [toastProduct, setToastProduct] = useState<string | null>(null);
+
+  useEffect(() => {
+    setLoggedIn(isLoggedIn);
+  }, [isLoggedIn]);
+
+  useEffect(() => {
+    const syncAuth = () => {
+      const win = window as Window & { __BEM_USER_LOGGED_IN__?: boolean };
+      if (typeof win.__BEM_USER_LOGGED_IN__ === 'boolean') {
+        setLoggedIn(win.__BEM_USER_LOGGED_IN__);
+      }
+    };
+
+    syncAuth();
+    window.addEventListener('bem-auth-change', syncAuth);
+    return () => window.removeEventListener('bem-auth-change', syncAuth);
+  }, []);
 
   if (products.length === 0) {
     return (
@@ -51,7 +69,7 @@ export default function ProductGridWithCheckout({
   }
 
   const handleAdd = (product: CatalogProduct) => {
-    if (!isLoggedIn) {
+    if (!loggedIn) {
       router.push('/login?reason=cart');
       return;
     }
@@ -77,7 +95,7 @@ export default function ProductGridWithCheckout({
 
   return (
     <>
-      {toastProduct && (
+      {toastProduct && loggedIn && (
         <div className="fixed right-5 bottom-5 z-50 flex items-center gap-3 rounded-2xl border border-sky-700/50 bg-[#061A35] px-4 py-3 text-xs text-white shadow-xl">
           <span>
             ✓ <strong>{toastProduct}</strong> masuk keranjang
@@ -177,14 +195,23 @@ export default function ProductGridWithCheckout({
                   </span>
                 </div>
 
-                <button
-                  type="button"
-                  disabled={isOutOfStock}
-                  onClick={() => handleAdd(product)}
-                  className="mt-4 w-full rounded-xl bg-linear-to-r from-[#0B2D52] to-[#0F4C81] py-2.5 text-xs font-bold text-white transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950 disabled:cursor-not-allowed disabled:from-slate-300 disabled:to-slate-300 disabled:text-white"
-                >
-                  {isOutOfStock ? 'Stok Habis' : '+ Tambah ke Keranjang'}
-                </button>
+                {!loggedIn && !isOutOfStock ? (
+                  <Link
+                    href="/login?reason=cart"
+                    className="mt-4 block w-full rounded-xl border border-sky-200 bg-sky-50 py-2.5 text-center text-xs font-bold text-[#0B2D52] transition hover:bg-sky-100"
+                  >
+                    Masuk untuk Memesan
+                  </Link>
+                ) : (
+                  <button
+                    type="button"
+                    disabled={isOutOfStock}
+                    onClick={() => handleAdd(product)}
+                    className="mt-4 w-full rounded-xl bg-linear-to-r from-[#0B2D52] to-[#0F4C81] py-2.5 text-xs font-bold text-white transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950 disabled:cursor-not-allowed disabled:from-slate-300 disabled:to-slate-300 disabled:text-white"
+                  >
+                    {isOutOfStock ? 'Stok Habis' : '+ Tambah ke Keranjang'}
+                  </button>
+                )}
               </div>
             </div>
           );
