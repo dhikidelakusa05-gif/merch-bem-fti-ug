@@ -5,6 +5,7 @@ model User {
   name      String
   email     String            @unique
   npm       String            @unique
+  jurusan   String            @default("Informatika")
   kelas     String
   whatsapp  String
   password  String

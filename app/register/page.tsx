@@ -4,6 +4,14 @@ import { useActionState } from 'react';
 import Link from 'next/link';
 import { registerStudent } from '../authActions';
 
+const JURUSAN_FTI = [
+  'Informatika',
+  'Teknik Mesin',
+  'Teknik Elektro',
+  'Teknik Industri',
+  'Agroteknologi',
+] as const;
+
 export default function StudentRegisterPage() {
   const [state, formAction, isPending] = useActionState(registerStudent, null);
 
@@ -34,8 +42,8 @@ export default function StudentRegisterPage() {
             KABINET NALASAKTI ABADI • 2026/2027
           </span>
           <blockquote className="text-3xl leading-snug font-bold tracking-tight">
-            “Daftar sekali, simpan identitas NPM &amp; kelas untuk checkout cepat
-            kapan saja.”
+            “Daftar sekali, simpan identitas NPM, jurusan &amp; kelas untuk
+            checkout cepat kapan saja.”
           </blockquote>
           <p className="text-sm text-sky-100/85">
             Mendukung pengambilan di seluruh region FTI Universitas Gunadarma:
@@ -87,6 +95,27 @@ export default function StudentRegisterPage() {
                 placeholder="Contoh: Dhiki Delakusa"
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
               />
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-slate-700">
+                Jurusan *
+              </label>
+              <select
+                name="jurusan"
+                required
+                defaultValue=""
+                className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
+              >
+                <option value="" disabled>
+                  Pilih Jurusan FTI
+                </option>
+                {JURUSAN_FTI.map((jurusan) => (
+                  <option key={jurusan} value={jurusan}>
+                    {jurusan}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="grid grid-cols-2 gap-3">

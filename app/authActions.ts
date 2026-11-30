@@ -10,6 +10,14 @@ export type AuthActionState = {
   error?: string;
 } | null;
 
+const ALLOWED_JURUSAN = [
+  'Informatika',
+  'Teknik Mesin',
+  'Teknik Elektro',
+  'Teknik Industri',
+  'Agroteknologi',
+] as const;
+
 export async function registerStudent(
   _prevState: AuthActionState,
   formData: FormData
@@ -17,12 +25,17 @@ export async function registerStudent(
   const name = String(formData.get('name') || '').trim();
   const email = String(formData.get('email') || '').trim().toLowerCase();
   const npm = String(formData.get('npm') || '').trim();
+  const jurusan = String(formData.get('jurusan') || '').trim();
   const kelas = String(formData.get('kelas') || '').trim().toUpperCase();
   const whatsapp = String(formData.get('whatsapp') || '').trim();
   const password = String(formData.get('password') || '');
 
-  if (!name || !email || !npm || !kelas || !whatsapp || !password) {
+  if (!name || !email || !npm || !jurusan || !kelas || !whatsapp || !password) {
     return { error: 'Semua kolom wajib diisi.' };
+  }
+
+  if (!ALLOWED_JURUSAN.includes(jurusan as (typeof ALLOWED_JURUSAN)[number])) {
+    return { error: 'Silakan pilih jurusan FTI yang tersedia pada daftar.' };
   }
 
   if (password.length < 6) {
@@ -34,7 +47,9 @@ export async function registerStudent(
   try {
     const existingNpm = await db.orm.public.User.where({ npm }).first();
     if (existingNpm) {
-      return { error: 'NPM sudah terdaftar. Silakan langsung masuk menggunakan NPM.' };
+      return {
+        error: 'NPM sudah terdaftar. Silakan langsung masuk menggunakan NPM.',
+      };
     }
 
     const existingEmail = await db.orm.public.User.where({ email }).first();
@@ -48,6 +63,7 @@ export async function registerStudent(
       name,
       email,
       npm,
+      jurusan,
       kelas,
       whatsapp,
       password: hashedPassword,
@@ -68,6 +84,7 @@ export async function registerStudent(
         name: created.name,
         email: created.email,
         npm: created.npm,
+        jurusan: created.jurusan || jurusan,
         kelas: created.kelas,
         whatsapp: created.whatsapp,
       }),
@@ -111,7 +128,8 @@ export async function loginStudent(
 
     if (!user) {
       return {
-        error: 'NPM tidak ditemukan. Pastikan NPM benar atau daftar akun terlebih dahulu.',
+        error:
+          'NPM tidak ditemukan. Pastikan NPM benar atau daftar akun terlebih dahulu.',
       };
     }
 
@@ -128,6 +146,7 @@ export async function loginStudent(
         name: user.name,
         email: user.email,
         npm: user.npm,
+        jurusan: user.jurusan || 'Informatika',
         kelas: user.kelas,
         whatsapp: user.whatsapp,
       }),
@@ -181,7 +200,8 @@ export async function resetPassword(
 
     if (!user || user.email.trim().toLowerCase() !== email) {
       return {
-        error: 'Kombinasi NPM dan Email tidak ditemukan. Periksa kembali data Anda.',
+        error:
+          'Kombinasi NPM dan Email tidak ditemukan. Periksa kembali data Anda.',
       };
     }
 
@@ -194,7 +214,9 @@ export async function resetPassword(
     isResetSuccess = true;
   } catch (err) {
     console.error('Reset password error:', err);
-    return { error: 'Terjadi kesalahan pada server saat memperbarui password.' };
+    return {
+      error: 'Terjadi kesalahan pada server saat memperbarui password.',
+    };
   }
 
   if (isResetSuccess) {
