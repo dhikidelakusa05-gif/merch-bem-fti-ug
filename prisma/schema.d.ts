@@ -23,7 +23,7 @@ import type {
 } from '@prisma/orm-postgres/contract/types';
 
 export type StorageHash =
-  StorageHashBase<'52450be37362643df46ed4565610e7520084c78064e6f4c54365e3f9adb1b143'>;
+  StorageHashBase<'335a760a7e9ae88eaf73f00b99ba0b3f3d743ae0fd6619dab9ee3296fcc7c3ed'>;
 export type ExecutionHash =
   ExecutionHashBase<'43cf2409d46b998fc3e7d2d01d6516be97ece14a190ec94f15c9625c693ab9ff'>;
 export type ProfileHash =
@@ -367,6 +367,7 @@ export namespace Models {
     createdAt: FieldOutputTypes['public']['User']['createdAt'];
     email: FieldOutputTypes['public']['User']['email'];
     id: FieldOutputTypes['public']['User']['id'];
+    jurusan: FieldOutputTypes['public']['User']['jurusan'];
     kelas: FieldOutputTypes['public']['User']['kelas'];
     name: FieldOutputTypes['public']['User']['name'];
     npm: FieldOutputTypes['public']['User']['npm'];
@@ -774,6 +775,16 @@ type ContractBase = Omit<
                   };
                   readonly many: false;
                 };
+                readonly jurusan: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/text@1', 'Informatika'>;
+                  };
+                  readonly many: false;
+                };
                 readonly kelas: {
                   readonly dataType: 'pg/text';
                   readonly codecId: 'pg/text@1';
@@ -1166,6 +1177,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/int4@1' };
               };
+              readonly jurusan: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
+              };
               readonly kelas: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
@@ -1203,6 +1218,7 @@ type ContractBase = Omit<
                 readonly createdAt: { readonly column: 'createdAt' };
                 readonly email: { readonly column: 'email' };
                 readonly id: { readonly column: 'id' };
+                readonly jurusan: { readonly column: 'jurusan' };
                 readonly kelas: { readonly column: 'kelas' };
                 readonly name: { readonly column: 'name' };
                 readonly npm: { readonly column: 'npm' };

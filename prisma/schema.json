@@ -562,6 +562,13 @@
                   "kind": "scalar"
                 }
               },
+              "jurusan": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
+              },
               "kelas": {
                 "nullable": false,
                 "type": {
@@ -619,6 +626,9 @@
                 },
                 "id": {
                   "column": "id"
+                },
+                "jurusan": {
+                  "column": "jurusan"
                 },
                 "kelas": {
                   "column": "kelas"
@@ -1058,6 +1068,15 @@
                   },
                   "nullable": false
                 },
+                "jurusan": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "default": {
+                    "kind": "literal",
+                    "value": "Informatika"
+                  },
+                  "nullable": false
+                },
                 "kelas": {
                   "codecId": "pg/text@1",
                   "dataType": "pg/text",
@@ -1118,7 +1137,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "52450be37362643df46ed4565610e7520084c78064e6f4c54365e3f9adb1b143"
+    "storageHash": "335a760a7e9ae88eaf73f00b99ba0b3f3d743ae0fd6619dab9ee3296fcc7c3ed"
   },
   "execution": {
     "executionHash": "43cf2409d46b998fc3e7d2d01d6516be97ece14a190ec94f15c9625c693ab9ff",
