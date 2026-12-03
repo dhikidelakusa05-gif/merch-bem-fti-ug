@@ -1,15 +1,18 @@
 'use client';
 
-import { useState, useActionState, ChangeEvent } from 'react';
+import { useState, useRef, useActionState, ChangeEvent } from 'react';
 import { createProduct } from './actions';
 
-function compressImageToDataUrl(file: File): Promise<string> {
+function optimizeHighResImage(file: File): Promise<{
+  dataUrl: string;
+  sizeKb: number;
+}> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
-        const maxDimension = 640;
+        const maxDimension = 1600;
         let { width, height } = img;
 
         if (width > maxDimension || height > maxDimension) {
@@ -31,8 +34,20 @@ function compressImageToDataUrl(file: File): Promise<string> {
           return;
         }
 
+        ctx.imageSmoothingEnabled = true;
+        ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, 0, 0, width, height);
-        resolve(canvas.toDataURL('image/jpeg', 0.75));
+
+        let dataUrl = canvas.toDataURL('image/jpeg', 0.9);
+        if (dataUrl.length > 3_800_000) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        }
+
+        const estimatedBytes = Math.round((dataUrl.length * 3) / 4);
+        resolve({
+          dataUrl,
+          sizeKb: Math.max(1, Math.round(estimatedBytes / 1024)),
+        });
       };
       img.onerror = () => reject(new Error('File gambar tidak valid.'));
       img.src = String(reader.result);
@@ -45,8 +60,18 @@ function compressImageToDataUrl(file: File): Promise<string> {
 export default function AddProductForm() {
   const [state, formAction, isPending] = useActionState(createProduct, null);
   const [imageUrl, setImageUrl] = useState('');
+  const [imageSizeKb, setImageSizeKb] = useState<number | null>(null);
   const [uploadError, setUploadError] = useState('');
   const [isProcessingImg, setIsProcessingImg] = useState(false);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const clearSelectedImage = () => {
+    setImageUrl('');
+    setImageSizeKb(null);
+    if (fileInputRef.current) {
+      fileInputRef.current.value = '';
+    }
+  };
 
   const handleFileChange = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -54,14 +79,27 @@ export default function AddProductForm() {
     if (!file) return;
 
     if (!file.type.startsWith('image/')) {
-      setUploadError('File harus berupa gambar (JPG, PNG, atau WebP).');
+      setUploadError('File harus berupa gambar (JPG, JPEG, PNG, atau WebP).');
+      return;
+    }
+
+    if (file.size > 15 * 1024 * 1024) {
+      setUploadError('Ukuran file mentah maksimal 15 MB.');
       return;
     }
 
     setIsProcessingImg(true);
     try {
-      const compressed = await compressImageToDataUrl(file);
-      setImageUrl(compressed);
+      const optimized = await optimizeHighResImage(file);
+      if (optimized.dataUrl.length > 4_000_000) {
+        setUploadError(
+          'Ukuran foto setelah diproses masih di atas 3 MB. Coba gunakan foto lain.'
+        );
+        clearSelectedImage();
+        return;
+      }
+      setImageUrl(optimized.dataUrl);
+      setImageSizeKb(optimized.sizeKb);
     } catch {
       setUploadError('Gagal memproses gambar. Coba pilih file lain.');
     } finally {
@@ -93,7 +131,7 @@ export default function AddProductForm() {
       <form
         action={async (fd) => {
           await formAction(fd);
-          setImageUrl('');
+          clearSelectedImage();
         }}
         className="mt-4 space-y-3.5"
       >
@@ -160,11 +198,12 @@ export default function AddProductForm() {
         {/* Upload Foto Produk */}
         <div>
           <label className="mb-1 block text-xs font-medium text-slate-700">
-            Foto Produk (Dari Perangkat / URL)
+            Foto Produk (JPG / JPEG / PNG • HD hingga 15 MB)
           </label>
           <input
+            ref={fileInputRef}
             type="file"
-            accept="image/*"
+            accept="image/jpeg,image/jpg,image/png,image/webp"
             onChange={handleFileChange}
             className="block w-full rounded-xl border border-slate-300 bg-slate-50 px-3 py-2 text-xs text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-900 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-blue-700"
           />
@@ -184,11 +223,12 @@ export default function AddProductForm() {
               />
               <div className="flex-1 text-[11px] text-slate-600">
                 <p className="font-semibold text-emerald-700">
-                  Foto siap diunggah
+                  Foto HD siap diunggah
+                  {imageSizeKb ? ` (${imageSizeKb.toLocaleString('id-ID')} KB)` : ''}
                 </p>
                 <button
                   type="button"
-                  onClick={() => setImageUrl('')}
+                  onClick={clearSelectedImage}
                   className="mt-0.5 text-red-600 hover:underline"
                 >
                   Hapus foto
@@ -225,7 +265,7 @@ export default function AddProductForm() {
           className="w-full rounded-xl bg-blue-600 py-2.5 text-xs font-semibold text-white transition hover:bg-blue-700 disabled:opacity-50"
         >
           {isProcessingImg
-            ? 'Memproses Foto...'
+            ? 'Memproses Foto HD...'
             : isPending
             ? 'Menyimpan...'
             : 'Simpan Produk ke Katalog'}

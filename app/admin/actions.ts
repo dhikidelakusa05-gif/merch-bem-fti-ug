@@ -106,8 +106,8 @@ export async function createProduct(
     return { error: 'Nama produk dan harga (lebih dari 0) wajib diisi.' };
   }
 
-  if (imageUrl.length > 1_500_000) {
-    return { error: 'Ukuran gambar terlalu besar. Gunakan file yang lebih ringan.' };
+  if (imageUrl.length > 4_200_000) {
+    return { error: 'Ukuran gambar terlalu besar (maksimal 3 MB). Gunakan file yang lebih ringan.' };
   }
 
   const baseSlug = name
