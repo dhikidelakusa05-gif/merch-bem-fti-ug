@@ -26,18 +26,6 @@ async function main() {
   // 2. Buat katalog produk merchandise awal BEM FTI UG
   const products = [
     {
-      name: 'Kemeja PDH / Korsa Official FTI UG',
-      slug: 'pdh-korsa-official-fti-ug',
-      description:
-        'Kemeja PDL/PDH resmi Fakultas Teknologi Industri Universitas Gunadarma. Bahan American Drill premium, lengkap dengan bordir logo UG dan FTI.',
-      price: 165000,
-      stock: 50,
-      category: 'Apparel',
-      imageUrl: '/images/pdh-fti.jpg',
-      isPreOrder: true,
-      isActive: true,
-    },
-    {
       name: 'Kaos Event FTI TechFest 2026',
       slug: 'kaos-fti-techfest-2026',
       description:

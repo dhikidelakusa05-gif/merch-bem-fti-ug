@@ -338,7 +338,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
                     type="text"
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Contoh: Nama bordir PDH / request khusus"
+                    placeholder="Contoh: Request ukuran / catatan tambahan"
                     className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
                   />
                 </div>

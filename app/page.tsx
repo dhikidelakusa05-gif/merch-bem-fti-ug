@@ -72,8 +72,8 @@ export default function HomePage() {
             Atribut &amp; Merchandise Resmi Mahasiswa FTI UG
           </h1>
           <p className="mt-4 max-w-xl text-base leading-relaxed text-sky-100/90">
-            Pesan kemeja PDH/Korsa, kaos event, lanyard, hingga aksesori resmi
-            BEM FTI Universitas Gunadarma. Tersedia untuk region Depok, Karawaci,
+            Pesan t-shirt, workshirt, lanyard, hingga aksesori resmi BEM FTI
+            Universitas Gunadarma. Tersedia untuk region Depok, Karawaci,
             Kalimalang, dan Cengkareng.
           </p>
           <div className="mt-8 flex flex-wrap gap-3">

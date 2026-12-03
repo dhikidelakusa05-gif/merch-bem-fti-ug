@@ -145,7 +145,7 @@ export default function AddProductForm() {
             type="text"
             name="name"
             required
-            placeholder="Contoh: Kemeja PDH FTI UG 2026"
+            placeholder="Contoh: Workshirt Official FTI UG 2026"
             className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
           />
         </div>
@@ -188,7 +188,7 @@ export default function AddProductForm() {
             name="category"
             className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-blue-600 focus:outline-none"
           >
-            <option value="Apparel">Apparel (PDH / Kaos / Hoodie)</option>
+            <option value="Apparel">Apparel (T-Shirt / Workshirt / Hoodie)</option>
             <option value="Lanyard & ID Card">Lanyard &amp; ID Card</option>
             <option value="Aksesoris">Aksesoris (Ganci / Pin / Sticker)</option>
             <option value="Lainnya">Lainnya</option>
