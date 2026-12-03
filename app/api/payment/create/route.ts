@@ -15,7 +15,34 @@ type UserSessionPayload = {
   name: string;
 };
 
-const ALLOWED_REGIONS = ['Depok', 'Karawaci', 'Kalimalang', 'Cengkareng'];
+const ALLOWED_REGIONS = ['Depok', 'Karawaci', 'Kalimalang', 'Cengkareng'] as const;
+
+const REGION_CODES: Record<string, string> = {
+  Kalimalang: 'KLM',
+  Depok: 'DPK',
+  Cengkareng: 'CGK',
+  Karawaci: 'KRC',
+};
+
+function buildBaseOrderCode(npm: string, region: string): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Jakarta',
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+  }).formatToParts(new Date());
+
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const year = parts.find((p) => p.type === 'year')?.value ?? '2026';
+  const ddmmyyyy = `${day}${month}${year}`;
+
+  const npmDigits = String(npm || '').replace(/\D/g, '');
+  const npmPrefix = (npmDigits.slice(0, 3) || '000').padEnd(3, '0');
+  const regionCode = REGION_CODES[region] || 'DPK';
+
+  return `${ddmmyyyy}-${npmPrefix}${regionCode}`;
+}
 
 export async function POST(req: Request) {
   try {
@@ -58,7 +85,11 @@ export async function POST(req: Request) {
     const cleanName = String(customerName || '').trim();
     const cleanKelas = String(kelas || '').trim().toUpperCase();
     const cleanWhatsapp = String(whatsapp || '').trim();
-    const cleanRegion = ALLOWED_REGIONS.includes(region) ? region : 'Depok';
+    const cleanRegion = ALLOWED_REGIONS.includes(
+      region as (typeof ALLOWED_REGIONS)[number]
+    )
+      ? region
+      : 'Depok';
     const cleanNotes = notes ? String(notes).trim().slice(0, 300) : null;
 
     if (!cleanName || !cleanKelas || !cleanWhatsapp) {
@@ -132,13 +163,15 @@ export async function POST(req: Request) {
       0
     );
 
-    const now = new Date();
-    const ymd = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(
-      2,
-      '0'
-    )}${String(now.getDate()).padStart(2, '0')}`;
-    const rand = Math.random().toString(36).substring(2, 7).toUpperCase();
-    const orderCode = `ORD-${ymd}-${rand}`;
+    // Format kode pesanan: DDMMYYYY-3DigitNPM+KodeRegion (contoh: 03122026-504DPK)
+    const baseOrderCode = buildBaseOrderCode(userSession.npm, cleanRegion);
+    let orderCode = baseOrderCode;
+    let sequence = 2;
+
+    while (await db.orm.public.Order.where({ orderCode }).first()) {
+      orderCode = `${baseOrderCode}-${sequence}`;
+      sequence++;
+    }
 
     const createdOrder = await db.orm.public.Order.create({
       orderCode,
