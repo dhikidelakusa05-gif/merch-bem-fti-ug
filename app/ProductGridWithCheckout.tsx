@@ -14,10 +14,8 @@ export type CatalogProduct = {
   stock: number;
   category: string;
   imageUrl: string | null;
-  isPreOrder: boolean;
+  isPreOrder?: boolean;
 };
-
-const APPAREL_SIZES = ['S', 'M', 'L', 'XL', 'XXL', 'XXXL'] as const;
 
 function formatRupiah(angka: number) {
   return new Intl.NumberFormat('id-ID', {
@@ -76,6 +74,8 @@ export default function ProductGridWithCheckout({
       return;
     }
 
+    if (product.stock <= 0) return;
+
     const isApparel = product.category.toLowerCase().includes('apparel');
     const size = selectedSizes[product.id] || (isApparel ? 'L' : 'Standar');
 
@@ -86,7 +86,7 @@ export default function ProductGridWithCheckout({
       size,
       quantity: 1,
       stock: product.stock,
-      isPreOrder: product.isPreOrder,
+      isPreOrder: false,
       category: product.category,
       imageUrl: product.imageUrl,
     });
@@ -113,13 +113,12 @@ export default function ProductGridWithCheckout({
 
       <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
         {products.map((product) => {
-          const isOutOfStock = !product.isPreOrder && product.stock <= 0;
+          const isOutOfStock = product.stock <= 0;
           const isApparel = product.category.toLowerCase().includes('apparel');
           const activeSize = selectedSizes[product.id] || 'L';
           const hasImage =
             Boolean(product.imageUrl) &&
             product.imageUrl !== '/images/placeholder.jpg';
-          const detailHref = `/produk/${product.slug}`;
 
           return (
             <div
@@ -127,10 +126,7 @@ export default function ProductGridWithCheckout({
               className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-sky-100 bg-white shadow-sm transition hover:-translate-y-1 hover:border-sky-300 hover:shadow-md hover:shadow-sky-900/5"
             >
               <div>
-                <Link
-                  href={detailHref}
-                  className="relative flex h-48 items-center justify-center overflow-hidden bg-linear-to-tr from-sky-50 via-cyan-50/70 to-blue-100/70"
-                >
+                <div className="relative flex h-48 items-center justify-center overflow-hidden bg-linear-to-tr from-sky-50 via-cyan-50/70 to-blue-100/70">
                   {hasImage ? (
                     <img
                       src={product.imageUrl!}
@@ -145,28 +141,26 @@ export default function ProductGridWithCheckout({
 
                   <span
                     className={`absolute top-3 right-3 rounded-full px-2.5 py-1 text-[11px] font-semibold shadow-xs ${
-                      product.isPreOrder
-                        ? 'bg-sky-100 text-[#0B2D52]'
+                      isOutOfStock
+                        ? 'bg-rose-100 text-rose-700'
                         : 'bg-emerald-100 text-emerald-800'
                     }`}
                   >
-                    {product.isPreOrder ? 'Pre-Order' : 'Ready Stock'}
+                    {isOutOfStock ? 'Stok Habis' : 'Ready Stock'}
                   </span>
-                </Link>
+                </div>
 
                 <div className="p-5">
-                  <Link href={detailHref}>
-                    <h3 className="line-clamp-2 text-base font-bold text-[#071E3D] transition group-hover:text-sky-600">
-                      {product.name}
-                    </h3>
-                  </Link>
+                  <h3 className="line-clamp-2 text-base font-bold text-[#071E3D] group-hover:text-sky-600">
+                    {product.name}
+                  </h3>
                   <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-500">
                     {product.description}
                   </p>
 
                   {isApparel && (
                     <div className="mt-3 flex flex-wrap gap-1">
-                      {APPAREL_SIZES.map((sz) => (
+                      {['S', 'M', 'L', 'XL', 'XXL'].map((sz) => (
                         <button
                           key={sz}
                           type="button"
@@ -198,8 +192,12 @@ export default function ProductGridWithCheckout({
                       {formatRupiah(product.price)}
                     </p>
                   </div>
-                  <span className="text-xs font-medium text-slate-500">
-                    {product.isPreOrder ? 'PO Dibuka' : `Stok: ${product.stock}`}
+                  <span
+                    className={`text-xs font-medium ${
+                      isOutOfStock ? 'text-rose-600' : 'text-slate-500'
+                    }`}
+                  >
+                    {isOutOfStock ? 'Stok: 0' : `Stok: ${product.stock}`}
                   </span>
                 </div>
 
