@@ -37,7 +37,6 @@ async function ProductDetailContent({
         stock: product.stock,
         category: product.category,
         imageUrl: product.imageUrl,
-        isPreOrder: product.isPreOrder,
       }}
       isLoggedIn={isLoggedIn}
     />
