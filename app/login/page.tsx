@@ -9,7 +9,17 @@ function LoginFormContent() {
   const [state, formAction, isPending] = useActionState(loginStudent, null);
   const [showPassword, setShowPassword] = useState(false);
   const searchParams = useSearchParams();
-  const mustLoginCart = searchParams.get('reason') === 'cart';
+
+  const reason = searchParams.get('reason');
+  const mustLoginCart = reason === 'cart';
+  const resetSuccess = searchParams.get('reset') === 'success';
+  const rawRedirect =
+    searchParams.get('redirectTo') || searchParams.get('redirect') || '';
+  const redirectTo = mustLoginCart
+    ? '/keranjang'
+    : rawRedirect.startsWith('/') && !rawRedirect.startsWith('//')
+      ? rawRedirect
+      : '/';
 
   return (
     <div className="mx-auto w-full max-w-sm">
@@ -20,6 +30,13 @@ function LoginFormContent() {
         Gunakan NPM dan password Anda untuk menambahkan produk ke keranjang &amp;
         memesan merchandise.
       </p>
+
+      {resetSuccess && !state?.error && (
+        <div className="mt-4 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+          Password berhasil diperbarui. Silakan masuk menggunakan password baru
+          Anda.
+        </div>
+      )}
 
       {mustLoginCart && !state?.error && (
         <div className="mt-4 rounded-xl border border-sky-200 bg-sky-50 px-4 py-3 text-xs font-medium text-[#0B2D52]">
@@ -35,6 +52,8 @@ function LoginFormContent() {
       )}
 
       <form action={formAction} className="mt-6 space-y-4">
+        <input type="hidden" name="redirectTo" value={redirectTo} />
+
         <div>
           <label className="mb-1.5 block text-xs font-semibold text-slate-700">
             NPM *
