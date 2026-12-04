@@ -116,6 +116,11 @@ export async function loginStudent(
 ): Promise<AuthActionState> {
   const npm = String(formData.get('npm') || '').trim();
   const password = String(formData.get('password') || '');
+  const rawRedirect = String(formData.get('redirectTo') || '').trim();
+  const targetPath =
+    rawRedirect.startsWith('/') && !rawRedirect.startsWith('//')
+      ? rawRedirect
+      : '/';
 
   if (!npm || !password) {
     return { error: 'NPM dan password wajib diisi.' };
@@ -166,7 +171,7 @@ export async function loginStudent(
   }
 
   if (isAuthenticated) {
-    redirect('/');
+    redirect(targetPath);
   }
 
   return null;

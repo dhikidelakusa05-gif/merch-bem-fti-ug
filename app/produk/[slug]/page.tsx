@@ -14,13 +14,17 @@ async function ProductDetailContent({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
+  const decodedSlug = decodeURIComponent(slug);
+
   const cookieStore = await cookies();
   const user = verifySession<{ id: number }>(
     cookieStore.get('user_session')?.value
   );
   const isLoggedIn = Boolean(user);
 
-  const product = await db.orm.public.Product.where({ slug }).first();
+  const product = await db.orm.public.Product.where({
+    slug: decodedSlug,
+  }).first();
 
   if (!product || !product.isActive) {
     notFound();
