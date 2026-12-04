@@ -17,6 +17,8 @@ export type CatalogProduct = {
   isPreOrder: boolean;
 };
 
+const APPAREL_SIZES = ['S', 'M', 'L', 'XL', 'XXL', 'XXXL'] as const;
+
 function formatRupiah(angka: number) {
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',
@@ -117,6 +119,7 @@ export default function ProductGridWithCheckout({
           const hasImage =
             Boolean(product.imageUrl) &&
             product.imageUrl !== '/images/placeholder.jpg';
+          const detailHref = `/produk/${product.slug}`;
 
           return (
             <div
@@ -124,7 +127,10 @@ export default function ProductGridWithCheckout({
               className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-sky-100 bg-white shadow-sm transition hover:-translate-y-1 hover:border-sky-300 hover:shadow-md hover:shadow-sky-900/5"
             >
               <div>
-                <div className="relative flex h-48 items-center justify-center overflow-hidden bg-linear-to-tr from-sky-50 via-cyan-50/70 to-blue-100/70">
+                <Link
+                  href={detailHref}
+                  className="relative flex h-48 items-center justify-center overflow-hidden bg-linear-to-tr from-sky-50 via-cyan-50/70 to-blue-100/70"
+                >
                   {hasImage ? (
                     <img
                       src={product.imageUrl!}
@@ -146,19 +152,21 @@ export default function ProductGridWithCheckout({
                   >
                     {product.isPreOrder ? 'Pre-Order' : 'Ready Stock'}
                   </span>
-                </div>
+                </Link>
 
                 <div className="p-5">
-                  <h3 className="line-clamp-2 text-base font-bold text-[#071E3D] group-hover:text-sky-600">
-                    {product.name}
-                  </h3>
+                  <Link href={detailHref}>
+                    <h3 className="line-clamp-2 text-base font-bold text-[#071E3D] transition group-hover:text-sky-600">
+                      {product.name}
+                    </h3>
+                  </Link>
                   <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-500">
                     {product.description}
                   </p>
 
                   {isApparel && (
                     <div className="mt-3 flex flex-wrap gap-1">
-                      {['S', 'M', 'L', 'XL', 'XXL'].map((sz) => (
+                      {APPAREL_SIZES.map((sz) => (
                         <button
                           key={sz}
                           type="button"
