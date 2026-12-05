@@ -12,7 +12,7 @@ function optimizeHighResImage(file: File): Promise<{
     reader.onload = () => {
       const img = new Image();
       img.onload = () => {
-        const maxDimension = 1600;
+        const maxDimension = 1080;
         let { width, height } = img;
 
         if (width > maxDimension || height > maxDimension) {
@@ -38,9 +38,9 @@ function optimizeHighResImage(file: File): Promise<{
         ctx.imageSmoothingQuality = 'high';
         ctx.drawImage(img, 0, 0, width, height);
 
-        let dataUrl = canvas.toDataURL('image/jpeg', 0.9);
-        if (dataUrl.length > 3_800_000) {
-          dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        let dataUrl = canvas.toDataURL('image/jpeg', 0.82);
+        if (dataUrl.length > 1_200_000) {
+          dataUrl = canvas.toDataURL('image/jpeg', 0.72);
         }
 
         const estimatedBytes = Math.round((dataUrl.length * 3) / 4);
@@ -93,7 +93,7 @@ export default function AddProductForm() {
       const optimized = await optimizeHighResImage(file);
       if (optimized.dataUrl.length > 4_000_000) {
         setUploadError(
-          'Ukuran foto setelah diproses masih di atas 3 MB. Coba gunakan foto lain.'
+          'Ukuran foto setelah diproses terlalu besar. Coba gunakan foto lain.'
         );
         clearSelectedImage();
         return;
