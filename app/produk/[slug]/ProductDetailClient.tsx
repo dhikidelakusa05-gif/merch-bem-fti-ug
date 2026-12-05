@@ -27,8 +27,8 @@ export default function ProductDetailClient({
   const { addToCart } = useCart();
 
   const isApparel = product.category.toLowerCase().includes('apparel');
-  const isOutOfStock = product.stock <= 0;
-  const maxQty = Math.max(1, product.stock);
+  const isOutOfStock = !product.isPreOrder && product.stock <= 0;
+  const maxQty = product.isPreOrder ? 50 : Math.max(1, product.stock);
   const hasImage =
     Boolean(product.imageUrl) && product.imageUrl !== '/images/placeholder.jpg';
 
@@ -64,7 +64,7 @@ export default function ProductDetailClient({
       size: selectedSize,
       quantity,
       stock: product.stock,
-      isPreOrder: false,
+      isPreOrder: product.isPreOrder,
       category: product.category,
       imageUrl: product.imageUrl,
     });
@@ -76,8 +76,6 @@ export default function ProductDetailClient({
       return;
     }
 
-    if (isOutOfStock) return;
-
     pushProductToCart();
     setToastOpen(true);
     setTimeout(() => setToastOpen(false), 3500);
@@ -88,8 +86,6 @@ export default function ProductDetailClient({
       router.push('/login?reason=cart');
       return;
     }
-
-    if (isOutOfStock) return;
 
     pushProductToCart();
     router.push('/keranjang');
@@ -149,12 +145,12 @@ export default function ProductDetailClient({
 
             <span
               className={`absolute top-4 right-4 rounded-full px-3 py-1 text-xs font-bold shadow-xs ${
-                isOutOfStock
-                  ? 'bg-rose-100 text-rose-700'
+                product.isPreOrder
+                  ? 'bg-sky-100 text-[#0B2D52]'
                   : 'bg-emerald-100 text-emerald-800'
               }`}
             >
-              {isOutOfStock ? 'Stok Habis' : 'Ready Stock'}
+              {product.isPreOrder ? 'Pre-Order' : 'Ready Stock'}
             </span>
           </div>
         </div>
@@ -177,6 +173,8 @@ export default function ProductDetailClient({
             <p className="mt-2 text-xs font-semibold text-emerald-700">
               {isOutOfStock ? (
                 <span className="text-red-600">✕ Stok sedang habis</span>
+              ) : product.isPreOrder ? (
+                '✓ Sistem Pre-Order (PO) dibuka'
               ) : (
                 `✓ Stok tersedia (${product.stock} item)`
               )}
@@ -252,7 +250,9 @@ export default function ProductDetailClient({
                 </button>
               </div>
               <span className="text-xs text-slate-400">
-                {isOutOfStock ? 'Stok habis' : `Maks. ${product.stock}`}
+                {product.isPreOrder
+                  ? 'Maks. 50 / transaksi'
+                  : `Maks. ${product.stock}`}
               </span>
             </div>
 

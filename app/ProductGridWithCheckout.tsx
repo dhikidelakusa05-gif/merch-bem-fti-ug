@@ -14,7 +14,7 @@ export type CatalogProduct = {
   stock: number;
   category: string;
   imageUrl: string | null;
-  isPreOrder?: boolean;
+  isPreOrder: boolean;
 };
 
 function formatRupiah(angka: number) {
@@ -35,7 +35,6 @@ export default function ProductGridWithCheckout({
   const router = useRouter();
   const { addToCart } = useCart();
   const [loggedIn, setLoggedIn] = useState(isLoggedIn);
-  const [selectedSizes, setSelectedSizes] = useState<Record<number, string>>({});
   const [toastProduct, setToastProduct] = useState<string | null>(null);
 
   useEffect(() => {
@@ -68,30 +67,25 @@ export default function ProductGridWithCheckout({
     );
   }
 
-  const handleAdd = (product: CatalogProduct) => {
+  const handleQuickAdd = (product: CatalogProduct) => {
     if (!loggedIn) {
       router.push('/login?reason=cart');
       return;
     }
 
-    if (product.stock <= 0) return;
-
-    const isApparel = product.category.toLowerCase().includes('apparel');
-    const size = selectedSizes[product.id] || (isApparel ? 'L' : 'Standar');
-
     addToCart({
       productId: product.id,
       name: product.name,
       price: product.price,
-      size,
+      size: 'Standar',
       quantity: 1,
       stock: product.stock,
-      isPreOrder: false,
+      isPreOrder: product.isPreOrder,
       category: product.category,
       imageUrl: product.imageUrl,
     });
 
-    setToastProduct(`${product.name} (${size})`);
+    setToastProduct(`${product.name} (Standar)`);
     setTimeout(() => setToastProduct(null), 3500);
   };
 
@@ -113,20 +107,21 @@ export default function ProductGridWithCheckout({
 
       <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
         {products.map((product) => {
-          const isOutOfStock = product.stock <= 0;
+          const isOutOfStock = !product.isPreOrder && product.stock <= 0;
           const isApparel = product.category.toLowerCase().includes('apparel');
-          const activeSize = selectedSizes[product.id] || 'L';
           const hasImage =
             Boolean(product.imageUrl) &&
             product.imageUrl !== '/images/placeholder.jpg';
+          const detailHref = `/produk/${encodeURIComponent(product.slug)}`;
 
           return (
             <div
               key={product.id}
-              className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-sky-100 bg-white shadow-sm transition hover:-translate-y-1 hover:border-sky-300 hover:shadow-md hover:shadow-sky-900/5"
+              onClick={() => router.push(detailHref)}
+              className="group flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-sky-100 bg-white shadow-sm transition hover:-translate-y-1 hover:border-sky-300 hover:shadow-md hover:shadow-sky-900/5"
             >
               <div>
-                <div className="relative flex h-48 items-center justify-center overflow-hidden bg-linear-to-tr from-sky-50 via-cyan-50/70 to-blue-100/70">
+                <div className="relative flex h-52 items-center justify-center overflow-hidden bg-linear-to-tr from-sky-50 via-cyan-50/70 to-blue-100/70">
                   {hasImage ? (
                     <img
                       src={product.imageUrl!}
@@ -141,46 +136,22 @@ export default function ProductGridWithCheckout({
 
                   <span
                     className={`absolute top-3 right-3 rounded-full px-2.5 py-1 text-[11px] font-semibold shadow-xs ${
-                      isOutOfStock
-                        ? 'bg-rose-100 text-rose-700'
+                      product.isPreOrder
+                        ? 'bg-sky-100 text-[#0B2D52]'
                         : 'bg-emerald-100 text-emerald-800'
                     }`}
                   >
-                    {isOutOfStock ? 'Stok Habis' : 'Ready Stock'}
+                    {product.isPreOrder ? 'Pre-Order' : 'Ready Stock'}
                   </span>
                 </div>
 
                 <div className="p-5">
-                  <h3 className="line-clamp-2 text-base font-bold text-[#071E3D] group-hover:text-sky-600">
+                  <h3 className="line-clamp-2 text-base font-bold text-[#071E3D] transition group-hover:text-sky-600">
                     {product.name}
                   </h3>
                   <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-500">
                     {product.description}
                   </p>
-
-                  {isApparel && (
-                    <div className="mt-3 flex flex-wrap gap-1">
-                      {['S', 'M', 'L', 'XL', 'XXL'].map((sz) => (
-                        <button
-                          key={sz}
-                          type="button"
-                          onClick={() =>
-                            setSelectedSizes((prev) => ({
-                              ...prev,
-                              [product.id]: sz,
-                            }))
-                          }
-                          className={`rounded-md px-2 py-0.5 text-[10px] font-bold transition ${
-                            activeSize === sz
-                              ? 'bg-[#0B2D52] text-white'
-                              : 'bg-sky-50 text-slate-600 hover:bg-sky-100'
-                          }`}
-                        >
-                          {sz}
-                        </button>
-                      ))}
-                    </div>
-                  )}
                 </div>
               </div>
 
@@ -192,18 +163,23 @@ export default function ProductGridWithCheckout({
                       {formatRupiah(product.price)}
                     </p>
                   </div>
-                  <span
-                    className={`text-xs font-medium ${
-                      isOutOfStock ? 'text-rose-600' : 'text-slate-500'
-                    }`}
-                  >
-                    {isOutOfStock ? 'Stok: 0' : `Stok: ${product.stock}`}
+                  <span className="text-xs font-medium text-slate-500">
+                    {product.isPreOrder ? 'PO Dibuka' : `Stok: ${product.stock}`}
                   </span>
                 </div>
 
-                {!loggedIn && !isOutOfStock ? (
+                {isApparel ? (
+                  <Link
+                    href={detailHref}
+                    onClick={(e) => e.stopPropagation()}
+                    className="mt-4 block w-full rounded-xl bg-linear-to-r from-[#0B2D52] to-[#0F4C81] py-2.5 text-center text-xs font-bold text-white transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950"
+                  >
+                    Pilih Ukuran (S – XXXL)
+                  </Link>
+                ) : !loggedIn && !isOutOfStock ? (
                   <Link
                     href="/login?reason=cart"
+                    onClick={(e) => e.stopPropagation()}
                     className="mt-4 block w-full rounded-xl border border-sky-200 bg-sky-50 py-2.5 text-center text-xs font-bold text-[#0B2D52] transition hover:bg-sky-100"
                   >
                     Masuk untuk Memesan
@@ -212,7 +188,10 @@ export default function ProductGridWithCheckout({
                   <button
                     type="button"
                     disabled={isOutOfStock}
-                    onClick={() => handleAdd(product)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleQuickAdd(product);
+                    }}
                     className="mt-4 w-full rounded-xl bg-linear-to-r from-[#0B2D52] to-[#0F4C81] py-2.5 text-xs font-bold text-white transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950 disabled:cursor-not-allowed disabled:from-slate-300 disabled:to-slate-300 disabled:text-white"
                   >
                     {isOutOfStock ? 'Stok Habis' : '+ Tambah ke Keranjang'}
