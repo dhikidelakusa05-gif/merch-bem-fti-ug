@@ -131,7 +131,7 @@ export default function StudentLoginPage() {
             />
           </div>
           <span className="text-lg font-extrabold tracking-tight">
-            MERCH BEM FTI UG
+            FTI LEGACY
           </span>
         </Link>
 

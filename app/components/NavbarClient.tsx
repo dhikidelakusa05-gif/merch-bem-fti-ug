@@ -38,7 +38,7 @@ export default function NavbarClient({ user }: { user: SessionUser }) {
           </div>
           <div>
             <p className="text-sm font-extrabold tracking-tight text-white">
-              MERCH BEM FTI UG
+              FTI LEGACY
             </p>
             <p className="hidden text-[11px] text-sky-200/80 sm:block">
               Kabinet Nalasakti Abadi • 2026/2027

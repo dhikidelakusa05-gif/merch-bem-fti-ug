@@ -3,7 +3,7 @@ import './globals.css';
 import { CartProvider } from './context/CartContext';
 
 export const metadata: Metadata = {
-  title: 'MERCH BEM FTI UG — Official Store',
+  title: 'FTI LEGACY — Official Store',
   description:
     'Official Merchandise Store BEM Fakultas Teknologi Industri Universitas Gunadarma',
 };
