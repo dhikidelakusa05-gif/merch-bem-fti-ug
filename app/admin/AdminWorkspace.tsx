@@ -311,7 +311,7 @@ export default function AdminWorkspace({
             </div>
             <div>
               <p className="text-sm font-extrabold tracking-tight text-slate-900">
-                Merch BEM FTI
+                FTI LEGACY
               </p>
               <p className="text-[10px] font-medium text-slate-400">
                 Admin • Kabinet Nalasakti
