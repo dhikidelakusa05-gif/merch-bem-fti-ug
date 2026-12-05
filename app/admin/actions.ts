@@ -107,7 +107,10 @@ export async function createProduct(
   }
 
   if (imageUrl.length > 4_200_000) {
-    return { error: 'Ukuran gambar terlalu besar (maksimal 3 MB). Gunakan file yang lebih ringan.' };
+    return {
+      error:
+        'Ukuran gambar terlalu besar (maksimal 3 MB). Gunakan file yang lebih ringan.',
+    };
   }
 
   const baseSlug = name
@@ -148,9 +151,13 @@ export async function toggleProductStatus(formData: FormData) {
 
   if (!id) return;
 
-  await db.orm.public.Product.where({ id }).update({
-    isActive: !currentActive,
-  });
+  try {
+    await db.orm.public.Product.where({ id }).update({
+      isActive: !currentActive,
+    });
+  } catch (err) {
+    console.error('Toggle product status error:', err);
+  }
 
   revalidatePath('/admin');
   revalidatePath('/');
@@ -189,7 +196,7 @@ export async function updateProductPriceAndStock(
   }
 }
 
-// 6. Hapus Produk
+// 6. Hapus Produk (otomatis nonaktifkan jika sudah ada di riwayat pesanan)
 export async function deleteProduct(formData: FormData) {
   const admin = await requireAdmin();
   if (!admin) return;
@@ -197,7 +204,28 @@ export async function deleteProduct(formData: FormData) {
   const id = Number(formData.get('id'));
   if (!id) return;
 
-  await db.orm.public.Product.where({ id }).delete();
+  try {
+    const usedInOrder = await db.orm.public.OrderItem.where({
+      productId: id,
+    }).first();
+
+    if (usedInOrder) {
+      await db.orm.public.Product.where({ id }).update({
+        isActive: false,
+      });
+    } else {
+      await db.orm.public.Product.where({ id }).delete();
+    }
+  } catch (err) {
+    console.error('Delete product error:', err);
+    try {
+      await db.orm.public.Product.where({ id }).update({
+        isActive: false,
+      });
+    } catch (fallbackErr) {
+      console.error('Fallback hide product error:', fallbackErr);
+    }
+  }
 
   revalidatePath('/admin');
   revalidatePath('/');
@@ -214,9 +242,13 @@ export async function updateOrderStatus(formData: FormData) {
 
   if (!id || !allowedStatuses.includes(status)) return;
 
-  await db.orm.public.Order.where({ id }).update({
-    status,
-  });
+  try {
+    await db.orm.public.Order.where({ id }).update({
+      status,
+    });
+  } catch (err) {
+    console.error('Update order status error:', err);
+  }
 
   revalidatePath('/admin');
   revalidatePath('/pesanan');
