@@ -918,7 +918,7 @@ export default function AdminWorkspace({
                   </div>
                 ) : (
                   <div className="mt-4 overflow-x-auto">
-                    <table className="w-full min-w-[680px] text-left">
+                    <table className="w-full min-w-170 text-left">
                       <thead>
                         <tr className="border-b border-slate-100 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
                           <th className="py-3">Kode</th>
