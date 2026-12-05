@@ -196,7 +196,7 @@ export async function updateProductPriceAndStock(
   }
 }
 
-// 6. Hapus Produk (otomatis nonaktifkan jika sudah ada di riwayat pesanan)
+// 6. Hapus Produk Permanen
 export async function deleteProduct(formData: FormData) {
   const admin = await requireAdmin();
   if (!admin) return;
@@ -205,30 +205,22 @@ export async function deleteProduct(formData: FormData) {
   if (!id) return;
 
   try {
-    const usedInOrder = await db.orm.public.OrderItem.where({
+    const relatedItems = await db.orm.public.OrderItem.where({
       productId: id,
-    }).first();
+    }).all();
 
-    if (usedInOrder) {
-      await db.orm.public.Product.where({ id }).update({
-        isActive: false,
-      });
-    } else {
-      await db.orm.public.Product.where({ id }).delete();
+    for (const item of relatedItems) {
+      await db.orm.public.OrderItem.where({ id: item.id }).delete();
     }
+
+    await db.orm.public.Product.where({ id }).delete();
   } catch (err) {
     console.error('Delete product error:', err);
-    try {
-      await db.orm.public.Product.where({ id }).update({
-        isActive: false,
-      });
-    } catch (fallbackErr) {
-      console.error('Fallback hide product error:', fallbackErr);
-    }
   }
 
   revalidatePath('/admin');
   revalidatePath('/');
+  revalidatePath('/pesanan');
 }
 
 // 7. Ubah Status Pesanan Mahasiswa (PENDING / LUNAS / SELESAI / BATAL)
