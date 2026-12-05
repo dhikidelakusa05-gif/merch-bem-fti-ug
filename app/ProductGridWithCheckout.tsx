@@ -61,7 +61,7 @@ export default function ProductGridWithCheckout({
           Belum ada produk merchandise yang ditampilkan.
         </p>
         <p className="mt-1 text-xs text-slate-400">
-          Admin BEM FTI UG dapat menambahkan produk melalui Portal Admin.
+          Admin FTI LEGACY dapat menambahkan produk melalui Portal Admin.
         </p>
       </div>
     );
@@ -174,7 +174,7 @@ export default function ProductGridWithCheckout({
                     onClick={(e) => e.stopPropagation()}
                     className="mt-4 block w-full rounded-xl bg-linear-to-r from-[#0B2D52] to-[#0F4C81] py-2.5 text-center text-xs font-bold text-white transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950"
                   >
-                    Pilih Ukuran (S – XXXL)
+                    Pilih
                   </Link>
                 ) : !loggedIn && !isOutOfStock ? (
                   <Link
