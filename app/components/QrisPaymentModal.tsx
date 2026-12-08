@@ -9,7 +9,13 @@ interface QrisPaymentModalProps {
   onSuccess: () => void;
 }
 
-const BRI_ACCOUNT_NUMBER = '027801015717531';
+const BANK_OPTIONS = [
+  { id: 'BRI', label: 'Bank BRI', appName: 'BRImo', placeholder: 'Masukkan nomor rekening BRI kamu' },
+  { id: 'Mandiri', label: 'Bank Mandiri', appName: "Livin' by Mandiri", placeholder: 'Masukkan nomor rekening Mandiri kamu' },
+  { id: 'BCA', label: 'Bank BCA', appName: 'BCA mobile / myBCA', placeholder: 'Masukkan nomor rekening BCA kamu' },
+  { id: 'BNI', label: 'Bank BNI', appName: 'BNI Mobile / wondr', placeholder: 'Masukkan nomor rekening BNI kamu' },
+  { id: 'Bank Lainnya', label: 'Bank / ATM Lainnya', appName: 'M-Banking bank kamu', placeholder: 'Masukkan nomor rekening kamu' },
+] as const;
 
 function formatRupiah(angka: number) {
   return new Intl.NumberFormat('id-ID', {
@@ -25,29 +31,30 @@ export default function QrisPaymentModal({
   customerName,
   onSuccess,
 }: QrisPaymentModalProps) {
-  const [method, setMethod] = useState<'QRIS' | 'DEBIT_BRI'>('QRIS');
+  const [channel, setChannel] = useState<'EWALLET' | 'BANK'>('EWALLET');
+  const [selectedBank, setSelectedBank] = useState<string>('BRI');
+  const [buyerAccountNumber, setBuyerAccountNumber] = useState<string>('');
   const [senderName, setSenderName] = useState<string>(customerName || '');
-  const [copied, setCopied] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
 
-  const handleCopyRekening = async () => {
-    try {
-      await navigator.clipboard.writeText(BRI_ACCOUNT_NUMBER);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
-    } catch {
-      setCopied(false);
-    }
-  };
+  const activeBankInfo =
+    BANK_OPTIONS.find((b) => b.id === selectedBank) ?? BANK_OPTIONS[0];
 
   const handleConfirm = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting) return;
 
     const cleanSender = senderName.trim();
+    const cleanAccNum = buyerAccountNumber.replace(/\D/g, '');
+
     if (!cleanSender) {
-      setErrorMsg('Masukkan nama pengirim / akun pembayaran terlebih dahulu.');
+      setErrorMsg('Masukkan nama pemilik akun / rekening pengirim terlebih dahulu.');
+      return;
+    }
+
+    if (channel === 'BANK' && cleanAccNum.length < 6) {
+      setErrorMsg(`Masukkan nomor rekening ${selectedBank} kamu dengan benar.`);
       return;
     }
 
@@ -55,9 +62,9 @@ export default function QrisPaymentModal({
     setIsSubmitting(true);
 
     const paymentMethodLabel =
-      method === 'QRIS'
-        ? `QRIS GoPay Merchant (a.n. ${cleanSender})`
-        : `Debit / Transfer BRI ${BRI_ACCOUNT_NUMBER} (a.n. ${cleanSender})`;
+      channel === 'EWALLET'
+        ? `QRIS E-Wallet (a.n. ${cleanSender})`
+        : `QRIS ${activeBankInfo.label} (Rek: ${cleanAccNum} • a.n. ${cleanSender})`;
 
     try {
       const res = await fetch('/api/payment/confirm', {
@@ -112,122 +119,137 @@ export default function QrisPaymentModal({
           </div>
         </div>
 
-        {/* Pilihan Metode Pembayaran */}
+        {/* Pilihan Jalur Bayar */}
         <div className="mt-4 grid grid-cols-2 gap-1.5 rounded-xl bg-slate-100 p-1">
           <button
             type="button"
-            onClick={() => setMethod('QRIS')}
+            onClick={() => {
+              setChannel('EWALLET');
+              setErrorMsg('');
+            }}
             className={`rounded-lg py-2 text-xs font-bold transition ${
-              method === 'QRIS'
+              channel === 'EWALLET'
                 ? 'bg-[#0B2D52] text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            QRIS (GoPay / OVO / dll)
+            E-Wallet (GoPay / OVO / DANA)
           </button>
           <button
             type="button"
-            onClick={() => setMethod('DEBIT_BRI')}
+            onClick={() => {
+              setChannel('BANK');
+              setErrorMsg('');
+            }}
             className={`rounded-lg py-2 text-xs font-bold transition ${
-              method === 'DEBIT_BRI'
+              channel === 'BANK'
                 ? 'bg-[#0B2D52] text-white shadow-xs'
                 : 'text-slate-600 hover:text-slate-900'
             }`}
           >
-            Debit / Transfer BRI
+            Debit / M-Banking (BRI, Mandiri, dll)
           </button>
         </div>
 
-        {/* Konten Tab QRIS */}
-        {method === 'QRIS' ? (
-          <div className="mt-4 flex flex-col items-center text-center">
-            <div className="w-60 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
+        {/* Form & Instruksi Pembayaran */}
+        <form onSubmit={handleConfirm} className="mt-4 space-y-3.5">
+          {channel === 'BANK' && (
+            <div className="space-y-3 rounded-2xl border border-sky-100 bg-sky-50/60 p-3.5">
+              <div>
+                <label className="mb-1.5 block text-xs font-bold text-[#071E3D]">
+                  Pilih Bank Kamu *
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {BANK_OPTIONS.map((bank) => (
+                    <button
+                      key={bank.id}
+                      type="button"
+                      onClick={() => setSelectedBank(bank.id)}
+                      className={`rounded-lg px-2.5 py-1.5 text-xs font-bold transition ${
+                        selectedBank === bank.id
+                          ? 'bg-[#0B2D52] text-white shadow-2xs'
+                          : 'border border-sky-200 bg-white text-slate-700 hover:bg-sky-100'
+                      }`}
+                    >
+                      {bank.id}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="mb-1 block text-xs font-bold text-[#071E3D]">
+                  Nomor Rekening {activeBankInfo.label} Kamu *
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  required
+                  value={buyerAccountNumber}
+                  onChange={(e) =>
+                    setBuyerAccountNumber(e.target.value.replace(/\D/g, ''))
+                  }
+                  placeholder={activeBankInfo.placeholder}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2 font-mono text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
+                />
+              </div>
+            </div>
+          )}
+
+          {/* Barcode QRIS Merchant (Tujuan Dana Masuk) */}
+          <div className="flex flex-col items-center rounded-2xl border border-slate-200 bg-white p-3.5 text-center">
+            <div className="w-52 overflow-hidden rounded-xl border border-slate-100">
               <img
                 src="/images/qris-fti-legacy.jpeg"
-                alt="QRIS GoPay Merchant FTI LEGACY"
-                className="h-auto w-full rounded-xl object-contain"
+                alt="QRIS Resmi FTI LEGACY"
+                className="h-auto w-full object-contain"
               />
             </div>
 
-            <p className="mt-2.5 text-xs leading-relaxed text-slate-600">
-              Scan QRIS <strong>FTI LEGACY</strong> menggunakan{' '}
-              <strong>GoPay, OVO, DANA, ShopeePay, BRImo, BCA Mobile, Livin&apos;, atau BNI</strong>{' '}
-              sebesar <strong className="text-[#071E3D]">{formatRupiah(totalAmount)}</strong>.
+            <p className="mt-2 text-[11px] leading-relaxed text-slate-600">
+              {channel === 'BANK' ? (
+                <>
+                  Buka aplikasi <strong>{activeBankInfo.appName}</strong>, pilih
+                  menu <strong>QRIS</strong>, lalu scan kode di atas sebesar{' '}
+                  <strong className="text-[#071E3D]">
+                    {formatRupiah(totalAmount)}
+                  </strong>
+                  .
+                </>
+              ) : (
+                <>
+                  Scan menggunakan <strong>GoPay, OVO, DANA, atau ShopeePay</strong>{' '}
+                  sebesar{' '}
+                  <strong className="text-[#071E3D]">
+                    {formatRupiah(totalAmount)}
+                  </strong>
+                  .
+                </>
+              )}
             </p>
 
             <a
               href="/images/qris-fti-legacy.jpeg"
               download={`QRIS-FTI-LEGACY-${orderCode}.jpeg`}
-              className="mt-2 inline-flex items-center gap-1.5 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1.5 text-xs font-bold text-[#0F4C81] hover:bg-sky-100"
+              className="mt-2 inline-flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-3 py-1 text-[11px] font-bold text-[#0F4C81] hover:bg-sky-100"
             >
               ⬇ Simpan Gambar QRIS
             </a>
           </div>
-        ) : (
-          /* Konten Tab Debit / Transfer BRI */
-          <div className="mt-4 space-y-3">
-            <div className="rounded-2xl border border-sky-200 bg-sky-50/70 p-4">
-              <div className="flex items-center justify-between">
-                <span className="rounded-md bg-[#00529C] px-2.5 py-0.5 text-[11px] font-extrabold text-white">
-                  BANK BRI
-                </span>
-                <span className="text-[11px] font-semibold text-slate-500">
-                  Debit / ATM / M-Banking
-                </span>
-              </div>
 
-              <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-sky-200 bg-white px-3.5 py-2.5">
-                <div>
-                  <p className="text-[10px] font-medium text-slate-400">
-                    Nomor Rekening BRI
-                  </p>
-                  <p className="font-mono text-base font-extrabold tracking-wide text-[#071E3D]">
-                    {BRI_ACCOUNT_NUMBER}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={handleCopyRekening}
-                  className="rounded-lg bg-sky-100 px-3 py-1.5 text-xs font-bold text-[#0F4C81] transition hover:bg-sky-200"
-                >
-                  {copied ? '✓ Tersalin' : 'Salin'}
-                </button>
-              </div>
-
-              <div className="mt-3 space-y-1 text-xs text-slate-700">
-                <p>
-                  Atas Nama: <strong>Dhiki Delakusa (FTI LEGACY)</strong>
-                </p>
-                <p>
-                  Nominal Transfer:{' '}
-                  <strong className="text-emerald-700">
-                    {formatRupiah(totalAmount)}
-                  </strong>
-                </p>
-              </div>
-            </div>
-
-            <p className="text-[11px] leading-relaxed text-slate-500">
-              *Dapat dibayar melalui kartu Debit/ATM BRI, BRImo, maupun transfer dari bank lain (BCA, Mandiri, BNI, dll) ke nomor rekening BRI di atas.
-            </p>
-          </div>
-        )}
-
-        {/* Form Konfirmasi Lunas */}
-        <form
-          onSubmit={handleConfirm}
-          className="mt-4 space-y-3 border-t border-slate-100 pt-4"
-        >
+          {/* Nama Pengirim */}
           <div>
             <label className="mb-1 block text-xs font-bold text-[#071E3D]">
-              Nama Pengirim / Akun Pembayaran *
+              {channel === 'BANK'
+                ? `Nama Pemilik Rekening ${activeBankInfo.label} *`
+                : 'Nama Akun E-Wallet Pengirim *'}
             </label>
             <input
               type="text"
               required
               value={senderName}
               onChange={(e) => setSenderName(e.target.value)}
-              placeholder="Contoh: Dhiki Delakusa"
+              placeholder="Masukkan nama sesuai rekening / akun"
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
             />
           </div>
