@@ -85,6 +85,33 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
     };
   }, [completedOrder]);
 
+  // Otomatis pindah ke bukti pesanan setelah pembeli selesai scan QRIS
+  useEffect(() => {
+    if (!completedOrder || postCheckoutStep !== 'QRIS') return;
+
+    let leftTabAt = 0;
+
+    const autoTimer = window.setTimeout(() => {
+      setPostCheckoutStep('RECEIPT');
+    }, 15000);
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        leftTabAt = Date.now();
+      } else if (leftTabAt > 0 && Date.now() - leftTabAt >= 2500) {
+        window.clearTimeout(autoTimer);
+        setPostCheckoutStep('RECEIPT');
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      window.clearTimeout(autoTimer);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    };
+  }, [completedOrder, postCheckoutStep]);
+
   const handleCheckout = async () => {
     setErrorMsg('');
 
@@ -151,7 +178,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
   };
 
   // =========================================================================
-  // TAHAP 1 SETELAH CHECKOUT: LAYAR SCAN QRIS
+  // GAMBAR 3: HANYA KODE PESANAN, TOTAL PEMBAYARAN & QRIS SAJA
   // =========================================================================
   if (completedOrder && postCheckoutStep === 'QRIS') {
     const qrImageSrc = dynamicQrUrl || '/images/qris-fti-legacy.jpeg';
@@ -159,20 +186,11 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
     return (
       <main className="mx-auto max-w-xl px-4 py-10 sm:px-6">
         <div className="rounded-3xl border border-sky-100 bg-white p-6 text-center shadow-sm sm:p-8">
-          <span className="inline-block rounded-full bg-sky-50 px-3 py-1 text-[11px] font-bold tracking-wide text-[#0F4C81] uppercase">
-            Langkah 1 dari 2 • Pembayaran QRIS
-          </span>
-
-          <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-[#071E3D]">
+          <h1 className="text-2xl font-extrabold tracking-tight text-[#071E3D]">
             Scan QRIS untuk Membayar
           </h1>
 
-          <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-            Silakan scan kode <strong>QRIS FTI LEGACY</strong> di bawah ini
-            menggunakan aplikasi M-Banking atau E-Wallet Anda.
-          </p>
-
-          {/* Info Kode & Total Tagihan */}
+          {/* Kode Pesanan & Total Pembayaran */}
           <div className="mt-5 flex items-center justify-between rounded-2xl border border-sky-100 bg-[#F3F9FD] px-4 py-3 text-left">
             <div>
               <p className="text-[11px] text-slate-500">Kode Pesanan</p>
@@ -188,51 +206,27 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
             </div>
           </div>
 
-          {/* Kartu QRIS */}
-          <div className="mt-5 flex flex-col items-center rounded-2xl border border-sky-200 bg-linear-to-b from-sky-50/60 to-white p-5">
+          {/* QRIS */}
+          <div className="mt-5 flex flex-col items-center rounded-2xl border border-sky-200 bg-linear-to-b from-sky-50/60 to-white p-6">
             <span className="mb-3 rounded-md bg-[#0B2D52] px-3 py-1 text-[10px] font-extrabold tracking-wider text-white uppercase">
               QRIS • FTI LEGACY
             </span>
 
-            <div className="w-60 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xs">
+            <div className="w-64 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xs">
               <img
                 src={qrImageSrc}
-                alt="QRIS Resmi FTI LEGACY"
+                alt="QRIS FTI LEGACY"
                 className="h-auto w-full rounded-xl object-contain"
               />
             </div>
-
-            <p className="mt-2.5 text-[11px] font-semibold text-slate-600">
-              Tagihan:{' '}
-              <span className="font-extrabold text-[#071E3D]">
-                {formatRupiah(completedOrder.totalAmount)}
-              </span>
-            </p>
-
-            <a
-              href={qrImageSrc}
-              download={`QRIS-FTI-LEGACY-${completedOrder.orderCode}.png`}
-              className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-xs font-bold text-[#0F4C81] transition hover:bg-sky-100"
-            >
-              ⬇ Simpan Gambar QRIS
-            </a>
           </div>
-
-          {/* Tombol Lanjut ke Struk Pesanan Setelah Scan QRIS */}
-          <button
-            type="button"
-            onClick={() => setPostCheckoutStep('RECEIPT')}
-            className="mt-6 w-full rounded-xl bg-linear-to-r from-[#0B2D52] via-[#0F4C81] to-sky-600 py-3.5 text-xs font-extrabold text-white shadow-sm transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950"
-          >
-            Sudah Scan QRIS • Lihat Bukti Pesanan →
-          </button>
         </div>
       </main>
     );
   }
 
   // =========================================================================
-  // TAHAP 2 SETELAH BAYAR QRIS: STRUK RESMI & RINCIAN PRODUK YANG DISIAPKAN
+  // GAMBAR 4: BUKTI PESANAN SETELAH PEMBAYARAN QRIS (TANPA STATUS ADMIN)
   // =========================================================================
   if (completedOrder && postCheckoutStep === 'RECEIPT') {
     return (
@@ -281,7 +275,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
             </div>
           </div>
 
-          {/* Isi Struk / Konfirmasi Pesanan */}
+          {/* Isi Bukti Pesanan */}
           <div className="p-6 sm:p-8">
             <div className="text-center">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-xl font-extrabold text-emerald-700">
@@ -297,7 +291,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
                 <strong className="text-[#071E3D]">
                   {completedOrder.customerName}
                 </strong>
-                , pesanan produk Anda telah masuk ke sistem kami dan{' '}
+                , pesanan produk Anda telah tercatat dan{' '}
                 <strong className="text-[#0F4C81]">
                   akan segera kami siapkan
                 </strong>{' '}
@@ -309,7 +303,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
               </p>
             </div>
 
-            {/* Rincian Produk yang Dipesan */}
+            {/* Rincian Produk */}
             <div className="mt-6 rounded-2xl border border-sky-100 bg-[#F3F9FD]/70 p-4 sm:p-5">
               <div className="flex items-center justify-between border-b border-sky-100 pb-3">
                 <span className="text-xs font-extrabold text-[#071E3D]">
@@ -353,8 +347,8 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
               </div>
             </div>
 
-            {/* Detail Identitas Mahasiswa */}
-            <div className="mt-4 grid grid-cols-2 gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-4 text-xs sm:grid-cols-3">
+            {/* Detail Identitas Mahasiswa (2 Kolom Bersih) */}
+            <div className="mt-4 grid grid-cols-1 gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-4 text-xs sm:grid-cols-2">
               <div>
                 <p className="text-[10px] font-semibold text-slate-400 uppercase">
                   Nama &amp; NPM
@@ -373,17 +367,8 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
                 <p className="mt-0.5 font-bold text-[#0F4C81]">
                   Region {completedOrder.region}
                 </p>
-                <p className="text-[11px] text-slate-500">Universitas Gunadarma</p>
-              </div>
-              <div className="col-span-2 sm:col-span-1">
-                <p className="text-[10px] font-semibold text-slate-400 uppercase">
-                  Status Pesanan
-                </p>
-                <p className="mt-0.5 font-bold text-emerald-700">
-                  Sedang Disiapkan
-                </p>
                 <p className="text-[11px] text-slate-500">
-                  Tercatat di Admin Bismit
+                  Universitas Gunadarma
                 </p>
               </div>
             </div>
@@ -716,10 +701,6 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
                   ? 'Menyiapkan QRIS...'
                   : 'Checkout & Scan QRIS →'}
               </button>
-
-              <p className="mt-3 text-center text-[11px] text-slate-400">
-                Pembayaran resmi via QRIS FTI LEGACY
-              </p>
             </div>
           </div>
         </div>

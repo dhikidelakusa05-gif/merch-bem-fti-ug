@@ -1,20 +1,17 @@
 'use client';
 
-import { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { useCart } from './context/CartContext';
 
 export type CatalogProduct = {
   id: number;
   name: string;
   slug: string;
-  description: string | null;
   price: number;
   stock: number;
+  isPreOrder: boolean;
   category: string;
   imageUrl: string | null;
-  isPreOrder: boolean;
+  description?: string | null;
 };
 
 function formatRupiah(angka: number) {
@@ -27,181 +24,106 @@ function formatRupiah(angka: number) {
 
 export default function ProductGridWithCheckout({
   products,
-  isLoggedIn,
 }: {
   products: CatalogProduct[];
-  isLoggedIn: boolean;
+  isLoggedIn?: boolean;
 }) {
-  const router = useRouter();
-  const { addToCart } = useCart();
-  const [loggedIn, setLoggedIn] = useState(isLoggedIn);
-  const [toastProduct, setToastProduct] = useState<string | null>(null);
-
-  useEffect(() => {
-    setLoggedIn(isLoggedIn);
-  }, [isLoggedIn]);
-
-  useEffect(() => {
-    const syncAuth = () => {
-      const win = window as Window & { __BEM_USER_LOGGED_IN__?: boolean };
-      if (typeof win.__BEM_USER_LOGGED_IN__ === 'boolean') {
-        setLoggedIn(win.__BEM_USER_LOGGED_IN__);
-      }
-    };
-
-    syncAuth();
-    window.addEventListener('bem-auth-change', syncAuth);
-    return () => window.removeEventListener('bem-auth-change', syncAuth);
-  }, []);
-
-  if (products.length === 0) {
+  if (!products || products.length === 0) {
     return (
       <div className="rounded-2xl border border-dashed border-sky-200 bg-white p-12 text-center">
-        <p className="text-sm font-medium text-slate-600">
-          Belum ada produk merchandise yang ditampilkan.
-        </p>
-        <p className="mt-1 text-xs text-slate-400">
-          Admin FTI LEGACY dapat menambahkan produk melalui Portal Admin.
+        <p className="text-sm font-bold text-[#071E3D]">
+          Belum ada produk aktif di katalog
         </p>
       </div>
     );
   }
 
-  const handleQuickAdd = (product: CatalogProduct) => {
-    if (!loggedIn) {
-      router.push('/login?reason=cart');
-      return;
-    }
-
-    addToCart({
-      productId: product.id,
-      name: product.name,
-      price: product.price,
-      size: 'Standar',
-      quantity: 1,
-      stock: product.stock,
-      isPreOrder: product.isPreOrder,
-      category: product.category,
-      imageUrl: product.imageUrl,
-    });
-
-    setToastProduct(`${product.name} (Standar)`);
-    setTimeout(() => setToastProduct(null), 3500);
-  };
-
   return (
-    <>
-      {toastProduct && loggedIn && (
-        <div className="fixed right-5 bottom-5 z-50 flex items-center gap-3 rounded-2xl border border-sky-700/50 bg-[#061A35] px-4 py-3 text-xs text-white shadow-xl">
-          <span>
-            ✓ <strong>{toastProduct}</strong> masuk keranjang
-          </span>
-          <Link
-            href="/keranjang"
-            className="rounded-lg bg-linear-to-r from-cyan-300 to-sky-400 px-3 py-1.5 font-extrabold text-slate-950 hover:from-cyan-200 hover:to-sky-300"
+    <div className="grid grid-cols-1 gap-6 sm:grid-cols-2 lg:grid-cols-4">
+      {products.map((product) => {
+        const hasImage =
+          Boolean(product.imageUrl) &&
+          product.imageUrl !== '/images/placeholder.jpg';
+        const isOutOfStock = !product.isPreOrder && product.stock <= 0;
+
+        return (
+          <div
+            key={product.id}
+            className="group flex flex-col justify-between overflow-hidden rounded-2xl border border-sky-100 bg-white shadow-xs transition hover:-translate-y-0.5 hover:border-sky-300 hover:shadow-md"
           >
-            Lihat Keranjang →
-          </Link>
-        </div>
-      )}
+            <div>
+              {/* Foto Produk */}
+              <Link
+                href={`/produk/${product.slug}`}
+                className="relative block aspect-square w-full overflow-hidden bg-slate-100"
+              >
+                {hasImage ? (
+                  <img
+                    src={product.imageUrl!}
+                    alt={product.name}
+                    className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center bg-linear-to-tr from-sky-50 to-cyan-100/70 p-4 text-center text-xs font-extrabold tracking-wider text-[#0F4C81] uppercase">
+                    {product.category}
+                  </div>
+                )}
 
-      <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
-        {products.map((product) => {
-          const isOutOfStock = !product.isPreOrder && product.stock <= 0;
-          const isApparel = product.category.toLowerCase().includes('apparel');
-          const hasImage =
-            Boolean(product.imageUrl) &&
-            product.imageUrl !== '/images/placeholder.jpg';
-          const detailHref = `/produk/${encodeURIComponent(product.slug)}`;
+                <span
+                  className={`absolute top-3 right-3 rounded-full px-2.5 py-0.5 text-[10px] font-bold shadow-xs ${
+                    product.isPreOrder
+                      ? 'bg-sky-100 text-[#0B2D52]'
+                      : 'bg-emerald-100 text-emerald-800'
+                  }`}
+                >
+                  {product.isPreOrder ? 'Pre-Order' : 'Ready Stock'}
+                </span>
+              </Link>
 
-          return (
-            <div
-              key={product.id}
-              onClick={() => router.push(detailHref)}
-              className="group flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-sky-100 bg-white shadow-sm transition hover:-translate-y-1 hover:border-sky-300 hover:shadow-md hover:shadow-sky-900/5"
-            >
-              <div>
-                <div className="relative flex h-52 items-center justify-center overflow-hidden bg-linear-to-tr from-sky-50 via-cyan-50/70 to-blue-100/70">
-                  {hasImage ? (
-                    <img
-                      src={product.imageUrl!}
-                      alt={product.name}
-                      className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
-                    />
-                  ) : (
-                    <span className="rounded-2xl bg-white/95 px-4 py-2 text-xs font-bold tracking-wider text-[#0F4C81] uppercase shadow-sm">
-                      {product.category}
-                    </span>
-                  )}
-
-                  <span
-                    className={`absolute top-3 right-3 rounded-full px-2.5 py-1 text-[11px] font-semibold shadow-xs ${
-                      product.isPreOrder
-                        ? 'bg-sky-100 text-[#0B2D52]'
-                        : 'bg-emerald-100 text-emerald-800'
-                    }`}
-                  >
-                    {product.isPreOrder ? 'Pre-Order' : 'Ready Stock'}
-                  </span>
-                </div>
-
-                <div className="p-5">
-                  <h3 className="line-clamp-2 text-base font-bold text-[#071E3D] transition group-hover:text-sky-600">
+              {/* Nama & Deskripsi Singkat */}
+              <div className="p-4 pb-2">
+                <Link href={`/produk/${product.slug}`}>
+                  <h3 className="line-clamp-1 text-sm font-extrabold text-[#071E3D] transition group-hover:text-[#0F4C81]">
                     {product.name}
                   </h3>
-                  <p className="mt-1.5 line-clamp-2 text-xs leading-relaxed text-slate-500">
-                    {product.description}
-                  </p>
-                </div>
-              </div>
-
-              <div className="border-t border-sky-50 px-5 py-4">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-xs text-slate-400">Harga</p>
-                    <p className="text-base font-extrabold text-[#071E3D]">
-                      {formatRupiah(product.price)}
-                    </p>
-                  </div>
-                  <span className="text-xs font-medium text-slate-500">
-                    {product.isPreOrder ? 'PO Dibuka' : `Stok: ${product.stock}`}
-                  </span>
-                </div>
-
-                {isApparel ? (
-                  <Link
-                    href={detailHref}
-                    onClick={(e) => e.stopPropagation()}
-                    className="mt-4 block w-full rounded-xl bg-linear-to-r from-[#0B2D52] to-[#0F4C81] py-2.5 text-center text-xs font-bold text-white transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950"
-                  >
-                    Pilih
-                  </Link>
-                ) : !loggedIn && !isOutOfStock ? (
-                  <Link
-                    href="/login?reason=cart"
-                    onClick={(e) => e.stopPropagation()}
-                    className="mt-4 block w-full rounded-xl border border-sky-200 bg-sky-50 py-2.5 text-center text-xs font-bold text-[#0B2D52] transition hover:bg-sky-100"
-                  >
-                    Masuk untuk Memesan
-                  </Link>
-                ) : (
-                  <button
-                    type="button"
-                    disabled={isOutOfStock}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      handleQuickAdd(product);
-                    }}
-                    className="mt-4 w-full rounded-xl bg-linear-to-r from-[#0B2D52] to-[#0F4C81] py-2.5 text-xs font-bold text-white transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950 disabled:cursor-not-allowed disabled:from-slate-300 disabled:to-slate-300 disabled:text-white"
-                  >
-                    {isOutOfStock ? 'Stok Habis' : '+ Tambah ke Keranjang'}
-                  </button>
-                )}
+                </Link>
+                <p className="mt-1 line-clamp-1 text-xs text-slate-500">
+                  {product.description ||
+                    'Merchandise resmi BEM FTI Universitas Gunadarma'}
+                </p>
               </div>
             </div>
-          );
-        })}
-      </div>
-    </>
+
+            {/* Harga, Stok & Tombol Pilih */}
+            <div className="p-4 pt-2">
+              <div className="mb-3 flex items-end justify-between">
+                <div>
+                  <p className="text-[10px] font-medium text-slate-400">
+                    Harga
+                  </p>
+                  <p className="text-sm font-extrabold text-[#071E3D]">
+                    {formatRupiah(product.price)}
+                  </p>
+                </div>
+                <span className="text-[11px] font-medium text-slate-400">
+                  {isOutOfStock
+                    ? 'Stok Habis'
+                    : product.isPreOrder
+                    ? 'PO Dibuka'
+                    : `Stok: ${product.stock}`}
+                </span>
+              </div>
+
+              <Link
+                href={`/produk/${product.slug}`}
+                className="block w-full rounded-xl bg-linear-to-r from-[#0B2D52] via-[#0F4C81] to-sky-600 py-2.5 text-center text-xs font-extrabold text-white shadow-xs transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950"
+              >
+                Pilih
+              </Link>
+            </div>
+          </div>
+        );
+      })}
+    </div>
   );
 }

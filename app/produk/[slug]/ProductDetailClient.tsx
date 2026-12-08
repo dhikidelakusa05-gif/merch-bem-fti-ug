@@ -294,10 +294,10 @@ export default function ProductDetailClient({
               </div>
               <div className="rounded-xl border border-sky-100 bg-white p-3">
                 <p className="text-[11px] font-bold text-[#071E3D]">
-                  Pembayaran Aman
+                  Pembayaran Praktis
                 </p>
                 <p className="mt-0.5 text-[10px] text-slate-500">
-                  Via Midtrans Gateway
+                  Via QRIS Resmi
                 </p>
               </div>
               <div className="rounded-xl border border-sky-100 bg-white p-3">
