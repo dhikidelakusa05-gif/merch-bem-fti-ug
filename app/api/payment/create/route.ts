@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { cookies } from 'next/headers';
+import { revalidatePath } from 'next/cache';
 import { db } from '../../../../prisma/db';
 import { verifySession } from '../../../../lib/session';
 
@@ -99,7 +100,6 @@ export async function POST(req: Request) {
       );
     }
 
-    // Validasi setiap item & ambil harga asli langsung dari database Neon
     const verifiedItems: {
       productId: number;
       name: string;
@@ -163,7 +163,6 @@ export async function POST(req: Request) {
       0
     );
 
-    // Format kode pesanan: DDMMYYYY-3DigitNPM+KodeRegion (contoh: 03122026-504DPK)
     const baseOrderCode = buildBaseOrderCode(userSession.npm, cleanRegion);
     let orderCode = baseOrderCode;
     let sequence = 2;
@@ -182,7 +181,8 @@ export async function POST(req: Request) {
       deliveryMethod: cleanRegion,
       notes: cleanNotes,
       totalAmount,
-      status: 'PENDING',
+      status: 'LUNAS',
+      paymentProof: 'QRIS GoPay Merchant',
     });
 
     const orderId =
@@ -212,56 +212,14 @@ export async function POST(req: Request) {
       }
     }
 
-    // Jika MIDTRANS_SERVER_KEY tersedia di .env, minta Snap Token asli ke Midtrans
-    const serverKey = process.env.MIDTRANS_SERVER_KEY;
-    let snapToken: string | null = null;
-
-    if (serverKey && !serverKey.includes('ISI_KEY')) {
-      const isSandbox = serverKey.startsWith('SB-');
-      const snapBaseUrl = isSandbox
-        ? 'https://app.sandbox.midtrans.com/snap/v1/transactions'
-        : 'https://app.midtrans.com/snap/v1/transactions';
-
-      const authHeader = Buffer.from(`${serverKey}:`).toString('base64');
-      const midtransRes = await fetch(snapBaseUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Accept: 'application/json',
-          Authorization: `Basic ${authHeader}`,
-        },
-        body: JSON.stringify({
-          transaction_details: {
-            order_id: orderCode,
-            gross_amount: totalAmount,
-          },
-          customer_details: {
-            first_name: cleanName,
-            phone: cleanWhatsapp,
-          },
-          item_details: verifiedItems.map((i) => ({
-            id: String(i.productId),
-            price: i.price,
-            quantity: i.quantity,
-            name: `${i.name} (${i.size})`.slice(0, 50),
-          })),
-        }),
-      });
-
-      if (midtransRes.ok) {
-        const snapData = await midtransRes.json();
-        snapToken = snapData.token || null;
-        if (snapToken) {
-          await db.orm.public.Order.where({ id: orderId }).update({ snapToken });
-        }
-      }
-    }
+    revalidatePath('/admin');
+    revalidatePath('/pesanan');
+    revalidatePath('/');
 
     return NextResponse.json({
       orderId,
       orderCode,
       totalAmount,
-      snapToken,
     });
   } catch (err) {
     console.error('Create payment error:', err);

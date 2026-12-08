@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '../context/CartContext';
 import { SessionUser } from '../components/NavbarClient';
-import MidtransPaymentModal from '../components/MidtransPaymentModal';
+import QrisPaymentModal from '../components/QrisPaymentModal';
 
 const REGIONS = ['Depok', 'Karawaci', 'Kalimalang', 'Cengkareng'] as const;
 type Region = (typeof REGIONS)[number];
@@ -41,6 +41,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
   const [activeOrder, setActiveOrder] = useState<{
     orderCode: string;
     totalAmount: number;
+    customerName: string;
   } | null>(null);
 
   const handleCheckout = async () => {
@@ -77,6 +78,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
       setActiveOrder({
         orderCode: data.orderCode,
         totalAmount: data.totalAmount,
+        customerName: customerName.trim(),
       });
     } catch {
       setErrorMsg('Terjadi gangguan jaringan. Silakan coba lagi.');
@@ -393,7 +395,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
               </button>
 
               <p className="mt-3 text-center text-[11px] text-slate-400">
-                Transaksi aman dengan Midtrans Payment Gateway
+                Pembayaran via QRIS GoPay Merchant FTI LEGACY &amp; Transfer BRI
               </p>
             </div>
           </div>
@@ -401,17 +403,14 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
       )}
 
       {activeOrder && (
-        <MidtransPaymentModal
+        <QrisPaymentModal
           orderCode={activeOrder.orderCode}
           totalAmount={activeOrder.totalAmount}
+          customerName={activeOrder.customerName}
           onSuccess={() => {
             setActiveOrder(null);
             router.push('/pesanan');
             router.refresh();
-          }}
-          onClose={() => {
-            setActiveOrder(null);
-            router.push('/pesanan');
           }}
         />
       )}

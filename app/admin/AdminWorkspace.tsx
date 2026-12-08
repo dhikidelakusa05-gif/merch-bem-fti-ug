@@ -5,8 +5,8 @@ import Link from 'next/link';
 import {
   logoutAdmin,
   toggleProductStatus,
+  toggleProductPreOrder,
   deleteProduct,
-  updateOrderStatus,
   updateProductPriceAndStock,
 } from './actions';
 import AddProductForm from './AddProductForm';
@@ -51,6 +51,7 @@ export type AdminOrderRecord = {
 };
 
 type TabKey = 'dashboard' | 'produk' | 'laporan';
+type StockTypeFilter = 'ALL' | 'READY' | 'PO';
 
 function formatRupiah(angka: number) {
   return new Intl.NumberFormat('id-ID', {
@@ -69,19 +70,6 @@ function formatWaLink(phone: string) {
   return `https://wa.me/${cleaned}`;
 }
 
-function getStatusBadge(status: string) {
-  switch (status) {
-    case 'LUNAS':
-      return 'bg-emerald-50 text-emerald-700 border border-emerald-200';
-    case 'SELESAI':
-      return 'bg-sky-50 text-sky-700 border border-sky-200';
-    case 'BATAL':
-      return 'bg-red-50 text-red-700 border border-red-200';
-    default:
-      return 'bg-amber-50 text-amber-700 border border-amber-200';
-  }
-}
-
 export default function AdminWorkspace({
   adminName,
   todayFormatted,
@@ -97,34 +85,26 @@ export default function AdminWorkspace({
   const [globalSearch, setGlobalSearch] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // State Tab Produk (Edit Harga & Stok)
+  // State Tab Produk (Edit Harga, Stok & Mode Ready Stock / Pre-Order)
   const [productCategoryFilter, setProductCategoryFilter] = useState('Semua');
-  const [editingPriceMap, setEditingPriceMap] = useState<Record<number, number>>({});
-  const [editingStockMap, setEditingStockMap] = useState<Record<number, number>>({});
+  const [productStockTypeFilter, setProductStockTypeFilter] =
+    useState<StockTypeFilter>('ALL');
+  const [editingPriceMap, setEditingPriceMap] = useState<Record<number, number>>(
+    {}
+  );
+  const [editingStockMap, setEditingStockMap] = useState<Record<number, number>>(
+    {}
+  );
   const [savedProductId, setSavedProductId] = useState<number | null>(null);
   const [productError, setProductError] = useState<string | null>(null);
   const [isProductPending, startProductTransition] = useTransition();
 
   // State Tab Laporan
-  const [reportStatusFilter, setReportStatusFilter] = useState('SEMUA');
   const [reportSearch, setReportSearch] = useState('');
 
   // --- KALKULASI METRIK DASHBOARD ---
-  const validOrders = useMemo(
-    () => orders.filter((o) => o.status !== 'BATAL'),
-    [orders]
-  );
-
   const totalPendapatan = useMemo(
-    () => validOrders.reduce((sum, o) => sum + o.totalAmount, 0),
-    [validOrders]
-  );
-
-  const lunasPendapatan = useMemo(
-    () =>
-      orders
-        .filter((o) => o.status === 'LUNAS' || o.status === 'SELESAI')
-        .reduce((sum, o) => sum + o.totalAmount, 0),
+    () => orders.reduce((sum, o) => sum + o.totalAmount, 0),
     [orders]
   );
 
@@ -133,17 +113,25 @@ export default function AdminWorkspace({
     [products]
   );
 
+  const readyStockCount = useMemo(
+    () => products.filter((p) => !p.isPreOrder).length,
+    [products]
+  );
+
+  const preOrderCount = useMemo(
+    () => products.filter((p) => p.isPreOrder).length,
+    [products]
+  );
+
   const lowStockCount = useMemo(
-    () => products.filter((p) => p.stock <= 10).length,
+    () => products.filter((p) => !p.isPreOrder && p.stock <= 10).length,
     [products]
   );
 
   const avgTransaction = useMemo(
     () =>
-      validOrders.length > 0
-        ? Math.round(totalPendapatan / validOrders.length)
-        : 0,
-    [totalPendapatan, validOrders.length]
+      orders.length > 0 ? Math.round(totalPendapatan / orders.length) : 0,
+    [totalPendapatan, orders.length]
   );
 
   // Grafik Penjualan 7 Hari Terakhir
@@ -161,13 +149,13 @@ export default function AdminWorkspace({
         day: 'numeric',
         month: 'short',
       });
-      const total = validOrders
+      const total = orders
         .filter((o) => o.dateKey === key)
         .reduce((sum, o) => sum + o.totalAmount, 0);
       days.push({ key, label, total });
     }
     return days;
-  }, [validOrders]);
+  }, [orders]);
 
   const chartMax = useMemo(() => {
     const rawMax = Math.max(...last7DaysChart.map((d) => d.total), 100000);
@@ -181,7 +169,7 @@ export default function AdminWorkspace({
       { productId: number; name: string; soldQty: number; revenue: number }
     >();
 
-    for (const order of validOrders) {
+    for (const order of orders) {
       for (const item of order.items) {
         const prev = map.get(item.productId) ?? {
           productId: item.productId,
@@ -198,7 +186,7 @@ export default function AdminWorkspace({
     return Array.from(map.values())
       .sort((a, b) => b.soldQty - a.soldQty)
       .slice(0, 5);
-  }, [validOrders]);
+  }, [orders]);
 
   // --- EXPORT CSV LAPORAN ---
   const handleExportCsv = () => {
@@ -224,8 +212,8 @@ export default function AdminWorkspace({
       o.kelas,
       o.whatsapp,
       o.deliveryMethod,
-      o.paymentProof || '-',
-      o.status,
+      o.paymentProof || 'QRIS GoPay Merchant',
+      'LUNAS',
       o.totalAmount,
       `"${o.items
         .map((i) => `${i.productName} (${i.size}) x${i.quantity}`)
@@ -251,29 +239,31 @@ export default function AdminWorkspace({
       const matchCat =
         productCategoryFilter === 'Semua' ||
         p.category === productCategoryFilter;
+      const matchType =
+        productStockTypeFilter === 'ALL' ||
+        (productStockTypeFilter === 'READY' && !p.isPreOrder) ||
+        (productStockTypeFilter === 'PO' && p.isPreOrder);
       const q = globalSearch.trim().toLowerCase();
       const matchSearch =
         !q ||
         p.name.toLowerCase().includes(q) ||
         p.category.toLowerCase().includes(q);
-      return matchCat && matchSearch;
+      return matchCat && matchType && matchSearch;
     });
-  }, [products, productCategoryFilter, globalSearch]);
+  }, [products, productCategoryFilter, productStockTypeFilter, globalSearch]);
 
   // Filter daftar pesanan di Tab Laporan
   const filteredReportOrders = useMemo(() => {
     return orders.filter((o) => {
-      const matchStatus =
-        reportStatusFilter === 'SEMUA' || o.status === reportStatusFilter;
       const q = (reportSearch || globalSearch).trim().toLowerCase();
-      const matchSearch =
+      return (
         !q ||
         o.orderCode.toLowerCase().includes(q) ||
         o.customerName.toLowerCase().includes(q) ||
-        o.npm.toLowerCase().includes(q);
-      return matchStatus && matchSearch;
+        o.npm.toLowerCase().includes(q)
+      );
     });
-  }, [orders, reportStatusFilter, reportSearch, globalSearch]);
+  }, [orders, reportSearch, globalSearch]);
 
   const navItems: { key: TabKey; label: string; badge?: number }[] = [
     { key: 'dashboard', label: 'Dashboard' },
@@ -614,7 +604,7 @@ export default function AdminWorkspace({
                     {formatRupiah(totalPendapatan)}
                   </p>
                   <p className="mt-2 text-[11px] text-sky-100">
-                    {validOrders.length} pesanan tercatat ({formatRupiah(lunasPendapatan)} lunas)
+                    {orders.length} pesanan lunas tercatat
                   </p>
                 </div>
 
@@ -644,7 +634,7 @@ export default function AdminWorkspace({
                     {products.length}
                   </p>
                   <p className="mt-2 text-[11px] text-slate-400">
-                    {activeProductsCount} produk aktif di katalog
+                    {readyStockCount} Ready Stock • {preOrderCount} Pre-Order
                   </p>
                 </div>
 
@@ -674,7 +664,7 @@ export default function AdminWorkspace({
                     {lowStockCount}
                   </p>
                   <p className="mt-2 text-[11px] text-slate-400">
-                    Stok 10 atau kurang
+                    Item Ready Stock ≤ 10 pcs ({activeProductsCount} aktif)
                   </p>
                 </div>
 
@@ -704,7 +694,7 @@ export default function AdminWorkspace({
                     {formatRupiah(avgTransaction)}
                   </p>
                   <p className="mt-2 text-[11px] text-slate-400">
-                    Dihitung dari pesanan tersimpan
+                    Dihitung dari pesanan lunas
                   </p>
                 </div>
               </div>
@@ -953,12 +943,8 @@ export default function AdminWorkspace({
                               {order.dateLabel}
                             </td>
                             <td className="py-3.5">
-                              <span
-                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${getStatusBadge(
-                                  order.status
-                                )}`}
-                              >
-                                {order.status}
+                              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                                LUNAS
                               </span>
                             </td>
                             <td className="py-3.5 text-right font-bold text-slate-900">
@@ -975,19 +961,19 @@ export default function AdminWorkspace({
           )}
 
           {/* ==========================================================
-              TAB 2: PRODUK (TAMBAH PRODUK, UBAH HARGA & STOK)
+              TAB 2: PRODUK (STOK, READY STOCK & PRE-ORDER)
              ========================================================== */}
           {activeTab === 'produk' && (
             <div className="space-y-6">
               <div>
                 <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-                  Inventaris Katalog
+                  Inventaris Katalog & Batch
                 </p>
                 <h1 className="mt-0.5 text-2xl font-extrabold text-slate-900">
                   Manajemen Produk
                 </h1>
                 <p className="mt-1 text-xs text-slate-500">
-                  Tambah merchandise baru, ubah harga jual, atur ketersediaan stok, atau sembunyikan item dari web publik.
+                  Atur status Ready Stock (Batch 1–2) atau Pre-Order (Batch 3–4), ubah harga, dan kelola jumlah stok per produk.
                 </p>
               </div>
 
@@ -998,32 +984,60 @@ export default function AdminWorkspace({
 
                 <div className="lg:col-span-2">
                   <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs">
-                    <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div className="flex flex-col justify-between gap-3 border-b border-slate-100 pb-4 sm:flex-row sm:items-center">
                       <div>
                         <h2 className="text-base font-bold text-slate-900">
                           Daftar Produk di Database ({filteredManageProducts.length})
                         </h2>
                         <p className="mt-0.5 text-xs text-slate-500">
-                          Ubah harga atau stok langsung pada kolom di sebelah kanan, lalu klik Simpan.
+                          Pilih mode Ready Stock / Pre-Order atau ubah harga & stok langsung di setiap baris.
                         </p>
                       </div>
 
+                      {/* Filter Tipe Stok (Ready Stock vs Pre-Order) */}
                       <div className="flex flex-wrap gap-1.5">
-                        {['Semua', 'Apparel', 'Aksesoris'].map((cat) => (
+                        {(
+                          [
+                            { key: 'ALL', label: `Semua (${products.length})` },
+                            {
+                              key: 'READY',
+                              label: `Ready Stock (${readyStockCount})`,
+                            },
+                            { key: 'PO', label: `Pre-Order (${preOrderCount})` },
+                          ] as const
+                        ).map((tab) => (
                           <button
-                            key={cat}
+                            key={tab.key}
                             type="button"
-                            onClick={() => setProductCategoryFilter(cat)}
-                            className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                              productCategoryFilter === cat
-                                ? 'bg-sky-500 text-white'
+                            onClick={() => setProductStockTypeFilter(tab.key)}
+                            className={`rounded-lg px-2.5 py-1.5 text-xs font-semibold transition ${
+                              productStockTypeFilter === tab.key
+                                ? 'bg-slate-900 text-white'
                                 : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
                             }`}
                           >
-                            {cat}
+                            {tab.label}
                           </button>
                         ))}
                       </div>
+                    </div>
+
+                    {/* Filter Kategori */}
+                    <div className="mt-3 flex flex-wrap gap-1.5">
+                      {['Semua', 'Apparel', 'Aksesoris'].map((cat) => (
+                        <button
+                          key={cat}
+                          type="button"
+                          onClick={() => setProductCategoryFilter(cat)}
+                          className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
+                            productCategoryFilter === cat
+                              ? 'bg-sky-500 text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {cat}
+                        </button>
+                      ))}
                     </div>
 
                     {productError && (
@@ -1051,42 +1065,107 @@ export default function AdminWorkspace({
                           return (
                             <div
                               key={product.id}
-                              className="flex flex-col justify-between gap-4 py-4 xl:flex-row xl:items-center"
+                              className="flex flex-col justify-between gap-4 py-4"
                             >
-                              <div className="space-y-1">
-                                <div className="flex flex-wrap items-center gap-2">
-                                  <p className="text-sm font-bold text-slate-900">
-                                    {product.name}
+                              {/* Baris Atas: Nama, Badge & Switch Ready Stock / Pre-Order */}
+                              <div className="flex flex-wrap items-center justify-between gap-3">
+                                <div className="space-y-1">
+                                  <div className="flex flex-wrap items-center gap-2">
+                                    <p className="text-sm font-bold text-slate-900">
+                                      {product.name}
+                                    </p>
+                                    <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
+                                      {product.category}
+                                    </span>
+                                    <span
+                                      className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
+                                        product.isPreOrder
+                                          ? 'bg-amber-100 text-amber-800'
+                                          : 'bg-sky-100 text-sky-800'
+                                      }`}
+                                    >
+                                      {product.isPreOrder
+                                        ? 'Pre-Order'
+                                        : 'Ready Stock'}
+                                    </span>
+                                    <span
+                                      className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
+                                        product.isActive
+                                          ? 'bg-emerald-100 text-emerald-800'
+                                          : 'bg-slate-200 text-slate-600'
+                                      }`}
+                                    >
+                                      {product.isActive
+                                        ? 'Aktif'
+                                        : 'Disembunyikan'}
+                                    </span>
+                                  </div>
+                                  <p className="text-xs font-semibold text-sky-600">
+                                    {formatRupiah(product.price)} •{' '}
+                                    {product.isPreOrder
+                                      ? `Kuota PO: ${product.stock} pcs`
+                                      : `Stok Tersedia: ${product.stock} pcs`}
                                   </p>
-                                  <span className="rounded-md bg-slate-100 px-2 py-0.5 text-[10px] font-semibold text-slate-600">
-                                    {product.category}
-                                  </span>
-                                  <span
-                                    className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
-                                      product.isPreOrder
-                                        ? 'bg-amber-100 text-amber-800'
-                                        : 'bg-sky-100 text-sky-800'
-                                    }`}
-                                  >
-                                    {product.isPreOrder ? 'Pre-Order' : 'Ready'}
-                                  </span>
-                                  <span
-                                    className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
-                                      product.isActive
-                                        ? 'bg-emerald-100 text-emerald-800'
-                                        : 'bg-slate-200 text-slate-600'
-                                    }`}
-                                  >
-                                    {product.isActive
-                                      ? 'Aktif'
-                                      : 'Disembunyikan'}
-                                  </span>
                                 </div>
-                                <p className="text-xs font-semibold text-sky-600">
-                                  {formatRupiah(product.price)} • Stok {product.stock}
-                                </p>
+
+                                {/* Switch Cepat: Ready Stock vs Pre-Order */}
+                                <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5">
+                                  <button
+                                    type="button"
+                                    disabled={isProductPending}
+                                    onClick={() => {
+                                      if (!product.isPreOrder) return;
+                                      startProductTransition(async () => {
+                                        const res = await toggleProductPreOrder(
+                                          product.id,
+                                          false
+                                        );
+                                        if (res.error) {
+                                          setProductError(res.error);
+                                        } else {
+                                          setProductError(null);
+                                          setSavedProductId(product.id);
+                                        }
+                                      });
+                                    }}
+                                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                                      !product.isPreOrder
+                                        ? 'bg-sky-600 text-white shadow-2xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                  >
+                                    Ready Stock
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isProductPending}
+                                    onClick={() => {
+                                      if (product.isPreOrder) return;
+                                      startProductTransition(async () => {
+                                        const res = await toggleProductPreOrder(
+                                          product.id,
+                                          true
+                                        );
+                                        if (res.error) {
+                                          setProductError(res.error);
+                                        } else {
+                                          setProductError(null);
+                                          setSavedProductId(product.id);
+                                        }
+                                      });
+                                    }}
+                                    className={`rounded-lg px-2.5 py-1 text-[11px] font-bold transition ${
+                                      product.isPreOrder
+                                        ? 'bg-amber-500 text-white shadow-2xs'
+                                        : 'text-slate-600 hover:text-slate-900'
+                                    }`}
+                                  >
+                                    Pre-Order
+                                  </button>
+                                </div>
                               </div>
 
+                              {/* Baris Bawah: Input Harga, Input Stok / Kuota PO & Aksi */}
                               <div className="flex flex-wrap items-center gap-2">
                                 {/* Quick Price Control */}
                                 <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1">
@@ -1111,10 +1190,10 @@ export default function AdminWorkspace({
                                   />
                                 </div>
 
-                                {/* Quick Stock Control */}
+                                {/* Quick Stock / Kuota PO Control */}
                                 <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1">
                                   <span className="mr-1.5 text-[11px] font-medium text-slate-500">
-                                    Stok:
+                                    {product.isPreOrder ? 'Kuota PO:' : 'Stok:'}
                                   </span>
                                   <input
                                     type="number"
@@ -1162,7 +1241,7 @@ export default function AdminWorkspace({
 
                                 {!isChanged && isJustSaved && (
                                   <span className="rounded-lg bg-emerald-50 px-2.5 py-1.5 text-[11px] font-bold text-emerald-700">
-                                    Tersimpan
+                                    ✓ Tersimpan
                                   </span>
                                 )}
 
@@ -1213,20 +1292,20 @@ export default function AdminWorkspace({
           )}
 
           {/* ==========================================================
-              TAB 3: LAPORAN & KELOLA PESANAN MASUK
+              TAB 3: LAPORAN & PESANAN MASUK (OTOMATIS LUNAS)
              ========================================================== */}
           {activeTab === 'laporan' && (
             <div className="space-y-6">
               <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
                 <div>
                   <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
-                    Rekap & Verifikasi
+                    Rekap Transaksi Lunas
                   </p>
                   <h1 className="mt-0.5 text-2xl font-extrabold text-slate-900">
                     Laporan & Pesanan Masuk
                   </h1>
                   <p className="mt-1 text-xs text-slate-500">
-                    Verifikasi pembayaran mahasiswa per region, update status pengiriman, dan unduh laporan CSV.
+                    Seluruh pesanan yang masuk telah terbayar lunas. Pantau detail per region dan unduh laporan CSV.
                   </p>
                 </div>
 
@@ -1239,33 +1318,21 @@ export default function AdminWorkspace({
                 </button>
               </div>
 
-              {/* Filter Bar */}
+              {/* Search Bar */}
               <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs sm:flex-row sm:items-center">
-                <div className="flex flex-wrap gap-1.5">
-                  {(['SEMUA', 'PENDING', 'LUNAS', 'SELESAI', 'BATAL'] as const).map(
-                    (st) => (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() => setReportStatusFilter(st)}
-                        className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${
-                          reportStatusFilter === st
-                            ? 'bg-sky-500 text-white'
-                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                        }`}
-                      >
-                        {st}
-                      </button>
-                    )
-                  )}
-                </div>
+                <p className="text-xs font-semibold text-slate-600">
+                  Total Pesanan Lunas:{' '}
+                  <span className="font-extrabold text-emerald-600">
+                    {filteredReportOrders.length} transaksi
+                  </span>
+                </p>
 
                 <input
                   type="text"
                   value={reportSearch}
                   onChange={(e) => setReportSearch(e.target.value)}
                   placeholder="Filter kode / nama / NPM..."
-                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-xs text-slate-700 focus:border-sky-400 focus:outline-none sm:w-64"
+                  className="w-full rounded-xl border border-slate-200 px-3.5 py-2 text-xs text-slate-700 focus:border-sky-400 focus:outline-none sm:w-72"
                 />
               </div>
 
@@ -1273,7 +1340,7 @@ export default function AdminWorkspace({
               <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs">
                 {filteredReportOrders.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-slate-200 p-10 text-center text-xs text-slate-500">
-                    Tidak ada pesanan pada filter ini.
+                    Tidak ada pesanan yang cocok dengan pencarian.
                   </div>
                 ) : (
                   <div className="divide-y divide-slate-100">
@@ -1282,7 +1349,7 @@ export default function AdminWorkspace({
                       return (
                         <div
                           key={order.id}
-                          className="flex flex-col justify-between gap-4 py-5 lg:flex-row lg:items-center"
+                          className="flex flex-col justify-between gap-3 py-5 lg:flex-row lg:items-center"
                         >
                           <div className="space-y-1.5">
                             <div className="flex flex-wrap items-center gap-2">
@@ -1292,12 +1359,8 @@ export default function AdminWorkspace({
                               <span className="rounded-md bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-700">
                                 {order.deliveryMethod}
                               </span>
-                              <span
-                                className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${getStatusBadge(
-                                  order.status
-                                )}`}
-                              >
-                                {order.status}
+                              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
+                                LUNAS
                               </span>
                               <span className="text-[11px] text-slate-400">
                                 • {order.dateLabel}
@@ -1314,7 +1377,10 @@ export default function AdminWorkspace({
                             <div className="text-xs text-slate-600">
                               {order.items.map((item) => (
                                 <p key={item.id}>
-                                  • <span className="font-medium">{item.productName}</span>{' '}
+                                  •{' '}
+                                  <span className="font-medium">
+                                    {item.productName}
+                                  </span>{' '}
                                   ({item.size}) × {item.quantity} —{' '}
                                   <span className="font-semibold text-slate-800">
                                     {formatRupiah(item.price * item.quantity)}
@@ -1325,60 +1391,30 @@ export default function AdminWorkspace({
                                 Total Bayar: {formatRupiah(order.totalAmount)}{' '}
                                 {order.paymentProof
                                   ? `(${order.paymentProof})`
-                                  : ''}
+                                  : '(QRIS GoPay Merchant)'}
                               </p>
                             </div>
 
                             {order.notes && (
                               <p className="text-[11px] text-slate-500">
-                                Catatan: <span className="italic">{order.notes}</span>
+                                Catatan:{' '}
+                                <span className="italic">{order.notes}</span>
                               </p>
                             )}
-
-                            {waUrl && (
-                              <div className="pt-1">
-                                <a
-                                  href={waUrl}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:underline"
-                                >
-                                  Chat WA Pembeli ({order.whatsapp}) ↗
-                                </a>
-                              </div>
-                            )}
                           </div>
 
-                          {/* Ubah Status */}
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {(['PENDING', 'LUNAS', 'SELESAI', 'BATAL'] as const).map(
-                              (st) => (
-                                <form key={st} action={updateOrderStatus}>
-                                  <input
-                                    type="hidden"
-                                    name="id"
-                                    value={order.id}
-                                  />
-                                  <input
-                                    type="hidden"
-                                    name="status"
-                                    value={st}
-                                  />
-                                  <button
-                                    type="submit"
-                                    disabled={order.status === st}
-                                    className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold transition ${
-                                      order.status === st
-                                        ? 'cursor-default bg-sky-600 text-white'
-                                        : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
-                                    }`}
-                                  >
-                                    {st}
-                                  </button>
-                                </form>
-                              )
-                            )}
-                          </div>
+                          {waUrl && (
+                            <div className="shrink-0">
+                              <a
+                                href={waUrl}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100"
+                              >
+                                Chat WA Pembeli ({order.whatsapp}) ↗
+                              </a>
+                            </div>
+                          )}
                         </div>
                       );
                     })}

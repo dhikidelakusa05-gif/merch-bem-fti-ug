@@ -163,7 +163,35 @@ export async function toggleProductStatus(formData: FormData) {
   revalidatePath('/');
 }
 
-// 5. Update Harga & Stok Produk Langsung dari Daftar Produk
+// 5. Ubah Mode Produk (Ready Stock vs Pre-Order)
+export async function toggleProductPreOrder(
+  productId: number,
+  isPreOrder: boolean
+): Promise<{ error?: string; success?: boolean }> {
+  const admin = await requireAdmin();
+  if (!admin) {
+    return { error: 'Sesi admin tidak valid.' };
+  }
+
+  if (!productId) {
+    return { error: 'ID produk tidak valid.' };
+  }
+
+  try {
+    await db.orm.public.Product.where({ id: productId }).update({
+      isPreOrder,
+    });
+
+    revalidatePath('/admin');
+    revalidatePath('/');
+    return { success: true };
+  } catch (err) {
+    console.error('Toggle pre-order error:', err);
+    return { error: 'Gagal mengubah mode Ready Stock / Pre-Order.' };
+  }
+}
+
+// 6. Update Harga & Stok Produk Langsung dari Daftar Produk
 export async function updateProductPriceAndStock(
   productId: number,
   newPrice: number,
@@ -196,7 +224,7 @@ export async function updateProductPriceAndStock(
   }
 }
 
-// 6. Hapus Produk Permanen
+// 7. Hapus Produk Permanen
 export async function deleteProduct(formData: FormData) {
   const admin = await requireAdmin();
   if (!admin) return;
@@ -220,28 +248,5 @@ export async function deleteProduct(formData: FormData) {
 
   revalidatePath('/admin');
   revalidatePath('/');
-  revalidatePath('/pesanan');
-}
-
-// 7. Ubah Status Pesanan Mahasiswa (PENDING / LUNAS / SELESAI / BATAL)
-export async function updateOrderStatus(formData: FormData) {
-  const admin = await requireAdmin();
-  if (!admin) return;
-
-  const id = Number(formData.get('id'));
-  const status = String(formData.get('status') || 'PENDING');
-  const allowedStatuses = ['PENDING', 'LUNAS', 'SELESAI', 'BATAL'];
-
-  if (!id || !allowedStatuses.includes(status)) return;
-
-  try {
-    await db.orm.public.Order.where({ id }).update({
-      status,
-    });
-  } catch (err) {
-    console.error('Update order status error:', err);
-  }
-
-  revalidatePath('/admin');
   revalidatePath('/pesanan');
 }
