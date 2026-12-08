@@ -8,6 +8,7 @@ import {
   toggleProductPreOrder,
   deleteProduct,
   updateProductPriceAndStock,
+  markOrderAsRetur,
 } from './actions';
 import AddProductForm from './AddProductForm';
 
@@ -45,13 +46,23 @@ export type AdminOrderRecord = {
   totalAmount: number;
   status: string;
   paymentProof: string | null;
-  dateKey: string;
+  dateKey: string; // YYYY-MM-DD (WIB)
   dateLabel: string;
   items: AdminOrderItemDetail[];
 };
 
 type TabKey = 'dashboard' | 'produk' | 'laporan';
 type StockTypeFilter = 'ALL' | 'READY' | 'PO';
+
+const NAMA_BULAN = [
+  'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+  'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+];
+
+const NAMA_BULAN_SINGKAT = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+];
 
 function formatRupiah(angka: number) {
   return new Intl.NumberFormat('id-ID', {
@@ -85,27 +96,64 @@ export default function AdminWorkspace({
   const [globalSearch, setGlobalSearch] = useState('');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
-  // State Tab Produk (Edit Harga, Stok & Mode Ready Stock / Pre-Order)
+  // Bulan berjalan (WIB)
+  const { currentYear, currentMonth, currentMonthKey, currentMonthLabel } = useMemo(() => {
+    const wibNow = new Date(
+      new Date().toLocaleString('en-US', { timeZone: 'Asia/Jakarta' })
+    );
+    const y = wibNow.getFullYear();
+    const m = wibNow.getMonth();
+    const key = `${y}-${String(m + 1).padStart(2, '0')}`;
+    return {
+      currentYear: y,
+      currentMonth: m,
+      currentMonthKey: key,
+      currentMonthLabel: `${NAMA_BULAN[m]} ${y}`,
+    };
+  }, []);
+
+  // State Tab Produk
   const [productCategoryFilter, setProductCategoryFilter] = useState('Semua');
   const [productStockTypeFilter, setProductStockTypeFilter] =
     useState<StockTypeFilter>('ALL');
-  const [editingPriceMap, setEditingPriceMap] = useState<Record<number, number>>(
-    {}
-  );
-  const [editingStockMap, setEditingStockMap] = useState<Record<number, number>>(
-    {}
-  );
+  const [editingPriceMap, setEditingPriceMap] = useState<Record<number, number>>({});
+  const [editingStockMap, setEditingStockMap] = useState<Record<number, number>>({});
   const [savedProductId, setSavedProductId] = useState<number | null>(null);
   const [productError, setProductError] = useState<string | null>(null);
   const [isProductPending, startProductTransition] = useTransition();
 
   // State Tab Laporan
   const [reportSearch, setReportSearch] = useState('');
+  const [selectedReportMonth, setSelectedReportMonth] = useState<string>(currentMonthKey);
+  const [hoveredMonthIdx, setHoveredMonthIdx] = useState<number>(5);
+  const [isReturPending, startReturTransition] = useTransition();
 
-  // --- KALKULASI METRIK DASHBOARD ---
-  const totalPendapatan = useMemo(
-    () => orders.reduce((sum, o) => sum + o.totalAmount, 0),
+  // --- KALKULASI METRIK DASHBOARD (Hanya LUNAS yang dihitung pendapatan, RETUR dikurangi) ---
+  const paidOrders = useMemo(
+    () => orders.filter((o) => o.status === 'LUNAS'),
     [orders]
+  );
+
+  const returOrders = useMemo(
+    () => orders.filter((o) => o.status === 'RETUR'),
+    [orders]
+  );
+
+  // 1. Pendapatan Keseluruhan
+  const totalPendapatan = useMemo(
+    () => paidOrders.reduce((sum, o) => sum + o.totalAmount, 0),
+    [paidOrders]
+  );
+
+  // 2. Pendapatan Bulanan (Bulan berjalan)
+  const monthlyPaidOrders = useMemo(
+    () => paidOrders.filter((o) => o.dateKey.startsWith(currentMonthKey)),
+    [paidOrders, currentMonthKey]
+  );
+
+  const totalPendapatanBulanan = useMemo(
+    () => monthlyPaidOrders.reduce((sum, o) => sum + o.totalAmount, 0),
+    [monthlyPaidOrders]
   );
 
   const activeProductsCount = useMemo(
@@ -123,53 +171,60 @@ export default function AdminWorkspace({
     [products]
   );
 
+  const outOfStockCount = useMemo(
+    () => products.filter((p) => !p.isPreOrder && p.stock === 0).length,
+    [products]
+  );
+
   const lowStockCount = useMemo(
-    () => products.filter((p) => !p.isPreOrder && p.stock <= 10).length,
+    () => products.filter((p) => !p.isPreOrder && p.stock > 0 && p.stock <= 10).length,
     [products]
   );
 
   const avgTransaction = useMemo(
     () =>
-      orders.length > 0 ? Math.round(totalPendapatan / orders.length) : 0,
-    [totalPendapatan, orders.length]
+      paidOrders.length > 0 ? Math.round(totalPendapatan / paidOrders.length) : 0,
+    [totalPendapatan, paidOrders.length]
   );
 
-  // Grafik Penjualan 7 Hari Terakhir
-  const last7DaysChart = useMemo(() => {
-    const days: { key: string; label: string; total: number }[] = [];
-    const now = new Date();
-    for (let i = 6; i >= 0; i--) {
-      const d = new Date(now);
-      d.setDate(now.getDate() - i);
+  // Grafik Penjualan Bulanan (6 Bulan Terakhir)
+  const last6MonthsChart = useMemo(() => {
+    const months: {
+      key: string;
+      label: string;
+      fullLabel: string;
+      total: number;
+      count: number;
+    }[] = [];
+
+    for (let i = 5; i >= 0; i--) {
+      const d = new Date(currentYear, currentMonth - i, 1);
       const yyyy = d.getFullYear();
-      const mm = String(d.getMonth() + 1).padStart(2, '0');
-      const dd = String(d.getDate()).padStart(2, '0');
-      const key = `${yyyy}-${mm}-${dd}`;
-      const label = d.toLocaleDateString('id-ID', {
-        day: 'numeric',
-        month: 'short',
-      });
-      const total = orders
-        .filter((o) => o.dateKey === key)
-        .reduce((sum, o) => sum + o.totalAmount, 0);
-      days.push({ key, label, total });
+      const mm = d.getMonth();
+      const key = `${yyyy}-${String(mm + 1).padStart(2, '0')}`;
+      const label = `${NAMA_BULAN_SINGKAT[mm]} ${String(yyyy).slice(-2)}`;
+      const fullLabel = `${NAMA_BULAN[mm]} ${yyyy}`;
+
+      const matched = paidOrders.filter((o) => o.dateKey.startsWith(key));
+      const total = matched.reduce((sum, o) => sum + o.totalAmount, 0);
+      months.push({ key, label, fullLabel, total, count: matched.length });
     }
-    return days;
-  }, [orders]);
+    return months;
+  }, [paidOrders, currentYear, currentMonth]);
 
   const chartMax = useMemo(() => {
-    const rawMax = Math.max(...last7DaysChart.map((d) => d.total), 100000);
-    return Math.ceil(rawMax / 50000) * 50000;
-  }, [last7DaysChart]);
+    const rawMax = Math.max(...last6MonthsChart.map((d) => d.total), 100000);
+    return Math.ceil(rawMax / 200000) * 200000;
+  }, [last6MonthsChart]);
 
-  // Produk Terlaris Top 5
+  // Produk Terlaris Top 5 (dari pesanan LUNAS)
   const topSellingProducts = useMemo(() => {
     const map = new Map<
       number,
       { productId: number; name: string; soldQty: number; revenue: number }
     >();
 
-    for (const order of orders) {
+    for (const order of paidOrders) {
       for (const item of order.items) {
         const prev = map.get(item.productId) ?? {
           productId: item.productId,
@@ -186,10 +241,67 @@ export default function AdminWorkspace({
     return Array.from(map.values())
       .sort((a, b) => b.soldQty - a.soldQty)
       .slice(0, 5);
-  }, [orders]);
+  }, [paidOrders]);
 
-  // --- EXPORT CSV LAPORAN ---
+  // Opsi Bulan pada Tab Laporan
+  const reportMonthOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    map.set(currentMonthKey, `${currentMonthLabel} (Berjalan)`);
+
+    for (const o of orders) {
+      const ym = o.dateKey.slice(0, 7);
+      if (!map.has(ym)) {
+        const [yStr, mStr] = ym.split('-');
+        const mIdx = Number(mStr) - 1;
+        map.set(ym, `${NAMA_BULAN[mIdx]} ${yStr}`);
+      }
+    }
+
+    return Array.from(map.entries())
+      .sort((a, b) => b[0].localeCompare(a[0]))
+      .map(([key, label]) => ({ key, label }));
+  }, [orders, currentMonthKey, currentMonthLabel]);
+
+  // Cek apakah bulan terpilih sudah selesai 1 bulan penuh (baru bisa unduh CSV)
+  const isSelectedMonthCompleted = selectedReportMonth < currentMonthKey;
+
+  const unlockNextMonthLabel = useMemo(() => {
+    const [yStr, mStr] = selectedReportMonth.split('-');
+    const y = Number(yStr);
+    const m = Number(mStr) - 1;
+    const nextM = m === 11 ? 0 : m + 1;
+    const nextY = m === 11 ? y + 1 : y;
+    return `1 ${NAMA_BULAN_SINGKAT[nextM]} ${nextY}`;
+  }, [selectedReportMonth]);
+
+  // Filter daftar pesanan di Tab Laporan
+  const filteredReportOrders = useMemo(() => {
+    return orders.filter((o) => {
+      const matchMonth = o.dateKey.startsWith(selectedReportMonth);
+      const q = (reportSearch || globalSearch).trim().toLowerCase();
+      const matchSearch =
+        !q ||
+        o.orderCode.toLowerCase().includes(q) ||
+        o.customerName.toLowerCase().includes(q) ||
+        o.npm.toLowerCase().includes(q);
+      return matchMonth && matchSearch;
+    });
+  }, [orders, selectedReportMonth, reportSearch, globalSearch]);
+
+  const filteredReportPaid = useMemo(
+    () => filteredReportOrders.filter((o) => o.status === 'LUNAS'),
+    [filteredReportOrders]
+  );
+
+  // --- EXPORT CSV LAPORAN (Excel-ready, hanya untuk bulan yang sudah selesai 1 bulan penuh) ---
   const handleExportCsv = () => {
+    if (!isSelectedMonthCompleted) return;
+
+    const monthOrders = orders
+      .filter((o) => o.dateKey.startsWith(selectedReportMonth))
+      .slice()
+      .reverse();
+
     const headers = [
       'Kode Pesanan',
       'Tanggal',
@@ -204,33 +316,55 @@ export default function AdminWorkspace({
       'Detail Item',
     ];
 
-    const rows = orders.map((o) => [
-      o.orderCode,
-      o.dateLabel,
-      `"${o.customerName.replace(/"/g, '""')}"`,
-      o.npm,
-      o.kelas,
-      o.whatsapp,
-      o.deliveryMethod,
-      o.paymentProof || 'QRIS GoPay Merchant',
-      'LUNAS',
-      o.totalAmount,
-      `"${o.items
-        .map((i) => `${i.productName} (${i.size}) x${i.quantity}`)
-        .join('; ')}"`,
-    ]);
+    let totalLunas = 0;
+    let totalRetur = 0;
+    let totalPendapatanBersih = 0;
+
+    const rows = monthOrders.map((o) => {
+      if (o.status === 'LUNAS') {
+        totalLunas += 1;
+        totalPendapatanBersih += o.totalAmount;
+      } else {
+        totalRetur += 1;
+      }
+
+      return [
+        o.orderCode,
+        o.dateLabel,
+        `"${o.customerName.replace(/"/g, '""')}"`,
+        o.npm,
+        o.kelas,
+        o.whatsapp,
+        o.deliveryMethod,
+        o.paymentProof || 'QRIS GoPay Merchant',
+        o.status,
+        o.status === 'RETUR' ? -o.totalAmount : o.totalAmount,
+        `"${o.items
+          .map((i) => `${i.productName} (${i.size}) x${i.quantity}`)
+          .join(' | ')}"`,
+      ].join(';');
+    });
+
+    const summaryRows = [
+      '',
+      `RINGKASAN LAPORAN BULANAN;${selectedReportMonth}`,
+      `Total Pesanan Lunas;${totalLunas} transaksi`,
+      `Total Pesanan Retur;${totalRetur} transaksi`,
+      `Total Pendapatan Bersih (Rp);${totalPendapatanBersih}`,
+    ];
 
     const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      [headers.join(','), ...rows.map((r) => r.join(','))].join('\n');
+      '\uFEFF' + [headers.join(';'), ...rows, ...summaryRows].join('\r\n');
 
-    const encodedUri = encodeURI(csvContent);
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
-    link.setAttribute('download', `Laporan-Merch-BEM-FTI-UG.csv`);
+    link.href = url;
+    link.setAttribute('download', `Laporan-Merch-BEM-FTI-${selectedReportMonth}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   // Filter daftar produk di Tab Produk
@@ -252,23 +386,10 @@ export default function AdminWorkspace({
     });
   }, [products, productCategoryFilter, productStockTypeFilter, globalSearch]);
 
-  // Filter daftar pesanan di Tab Laporan
-  const filteredReportOrders = useMemo(() => {
-    return orders.filter((o) => {
-      const q = (reportSearch || globalSearch).trim().toLowerCase();
-      return (
-        !q ||
-        o.orderCode.toLowerCase().includes(q) ||
-        o.customerName.toLowerCase().includes(q) ||
-        o.npm.toLowerCase().includes(q)
-      );
-    });
-  }, [orders, reportSearch, globalSearch]);
-
   const navItems: { key: TabKey; label: string; badge?: number }[] = [
     { key: 'dashboard', label: 'Dashboard' },
     { key: 'produk', label: 'Produk', badge: products.length },
-    { key: 'laporan', label: 'Laporan', badge: orders.length },
+    { key: 'laporan', label: 'Laporan', badge: paidOrders.length },
   ];
 
   const tabTitles: Record<TabKey, string> = {
@@ -277,12 +398,13 @@ export default function AdminWorkspace({
     laporan: 'Laporan',
   };
 
+  const activeChartPoint = last6MonthsChart[hoveredMonthIdx] ?? last6MonthsChart[5];
+
   return (
     <div className="flex min-h-screen bg-[#F8FAFC] text-slate-900">
       {/* SIDEBAR KIRI (Desktop) */}
       <aside className="hidden w-64 shrink-0 flex-col justify-between border-r border-slate-200/80 bg-white lg:flex">
         <div>
-          {/* Brand Logo */}
           <div className="flex h-16 items-center gap-3 border-b border-slate-100 px-6">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500 text-white shadow-xs">
               <svg
@@ -309,7 +431,6 @@ export default function AdminWorkspace({
             </div>
           </div>
 
-          {/* Navigation Menu */}
           <div className="px-4 py-6">
             <p className="px-3 text-[10px] font-bold tracking-wider text-slate-400 uppercase">
               Ruang Kerja Toko
@@ -456,7 +577,6 @@ export default function AdminWorkspace({
         {/* TOP HEADER */}
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-slate-200/80 bg-white/95 px-4 backdrop-blur-xs sm:px-8">
           <div className="flex items-center gap-3">
-            {/* Mobile Menu Toggle */}
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
@@ -483,7 +603,6 @@ export default function AdminWorkspace({
           </div>
 
           <div className="flex items-center gap-4">
-            {/* Search Input */}
             <div className="relative hidden sm:block">
               <svg
                 className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400"
@@ -512,7 +631,6 @@ export default function AdminWorkspace({
               />
             </div>
 
-            {/* User Profile Pill */}
             <div className="flex items-center gap-2.5">
               <div className="flex h-9 w-9 items-center justify-center rounded-full bg-sky-100 text-xs font-extrabold text-sky-700">
                 {adminName.charAt(0).toUpperCase()}
@@ -557,7 +675,6 @@ export default function AdminWorkspace({
              ========================================================== */}
           {activeTab === 'dashboard' && (
             <div className="space-y-6">
-              {/* Header Section */}
               <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-end">
                 <div>
                   <p className="text-[11px] font-bold tracking-wider text-slate-400 uppercase">
@@ -576,9 +693,9 @@ export default function AdminWorkspace({
                 </div>
               </div>
 
-              {/* 4 KPI CARDS */}
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                {/* Card 1: Total Pendapatan */}
+              {/* 5 KPI CARDS (Pendapatan Keseluruhan + Pendapatan Bulanan + 3 Kartu Operasional) */}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                {/* Card 1: Total Pendapatan Keseluruhan */}
                 <div className="relative overflow-hidden rounded-2xl bg-linear-to-br from-sky-500 to-blue-600 p-5 text-white shadow-sm">
                   <div className="flex items-start justify-between">
                     <p className="text-xs font-medium text-sky-100">
@@ -600,15 +717,50 @@ export default function AdminWorkspace({
                       </svg>
                     </div>
                   </div>
-                  <p className="mt-3 text-2xl font-extrabold tracking-tight">
+                  <p className="mt-3 text-xl font-extrabold tracking-tight xl:text-2xl">
                     {formatRupiah(totalPendapatan)}
                   </p>
                   <p className="mt-2 text-[11px] text-sky-100">
-                    {orders.length} pesanan lunas tercatat
+                    {paidOrders.length} pesanan lunas tercatat
                   </p>
                 </div>
 
-                {/* Card 2: Total Produk */}
+                {/* Card 2: Total Pendapatan Bulanan */}
+                <div className="rounded-2xl border border-sky-200/90 bg-white p-5 shadow-2xs">
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <p className="text-xs font-medium text-slate-500">
+                        Pendapatan bulanan
+                      </p>
+                      <span className="mt-0.5 inline-block text-[10px] font-semibold text-sky-600">
+                        {currentMonthLabel}
+                      </span>
+                    </div>
+                    <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-sky-50 text-sky-600">
+                      <svg
+                        className="h-4 w-4"
+                        fill="none"
+                        viewBox="0 0 24 24"
+                        stroke="currentColor"
+                        strokeWidth={2}
+                      >
+                        <path
+                          strokeLinecap="round"
+                          strokeLinejoin="round"
+                          d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"
+                        />
+                      </svg>
+                    </div>
+                  </div>
+                  <p className="mt-2 text-xl font-extrabold tracking-tight text-slate-900 xl:text-2xl">
+                    {formatRupiah(totalPendapatanBulanan)}
+                  </p>
+                  <p className="mt-2 text-[11px] text-slate-400">
+                    {monthlyPaidOrders.length} pesanan lunas tercatat
+                  </p>
+                </div>
+
+                {/* Card 3: Total Produk */}
                 <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs">
                   <div className="flex items-start justify-between">
                     <p className="text-xs font-medium text-slate-500">
@@ -630,15 +782,16 @@ export default function AdminWorkspace({
                       </svg>
                     </div>
                   </div>
-                  <p className="mt-3 text-2xl font-extrabold text-slate-900">
+                  <p className="mt-3 text-xl font-extrabold text-slate-900 xl:text-2xl">
                     {products.length}
                   </p>
                   <p className="mt-2 text-[11px] text-slate-400">
-                    {readyStockCount} Ready Stock • {preOrderCount} Pre-Order
+                    {readyStockCount} Ready • {preOrderCount} PO
+                    {outOfStockCount > 0 ? ` • ${outOfStockCount} Habis` : ''}
                   </p>
                 </div>
 
-                {/* Card 3: Stok Menipis */}
+                {/* Card 4: Stok Menipis & Habis */}
                 <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs">
                   <div className="flex items-start justify-between">
                     <p className="text-xs font-medium text-slate-500">
@@ -660,15 +813,15 @@ export default function AdminWorkspace({
                       </svg>
                     </div>
                   </div>
-                  <p className="mt-3 text-2xl font-extrabold text-slate-900">
-                    {lowStockCount}
+                  <p className="mt-3 text-xl font-extrabold text-slate-900 xl:text-2xl">
+                    {lowStockCount + outOfStockCount}
                   </p>
                   <p className="mt-2 text-[11px] text-slate-400">
-                    Item Ready Stock ≤ 10 pcs ({activeProductsCount} aktif)
+                    {outOfStockCount} habis (0) • {lowStockCount} ≤ 10 pcs ({activeProductsCount} aktif)
                   </p>
                 </div>
 
-                {/* Card 4: Rata-rata Transaksi */}
+                {/* Card 5: Rata-rata Pesanan */}
                 <div className="rounded-2xl border border-slate-200/80 bg-white p-5 shadow-2xs">
                   <div className="flex items-start justify-between">
                     <p className="text-xs font-medium text-slate-500">
@@ -690,31 +843,40 @@ export default function AdminWorkspace({
                       </svg>
                     </div>
                   </div>
-                  <p className="mt-3 text-2xl font-extrabold text-slate-900">
+                  <p className="mt-3 text-xl font-extrabold text-slate-900 xl:text-2xl">
                     {formatRupiah(avgTransaction)}
                   </p>
                   <p className="mt-2 text-[11px] text-slate-400">
                     Dihitung dari pesanan lunas
+                    {returOrders.length > 0 ? ` (${returOrders.length} retur)` : ''}
                   </p>
                 </div>
               </div>
 
-              {/* CHART PENJUALAN HARIAN + PRODUK TERLARIS */}
+              {/* CHART PENJUALAN BULANAN + PRODUK TERLARIS */}
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-                {/* Grafik Penjualan 7 Hari Terakhir */}
                 <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs lg:col-span-2">
-                  <div className="flex items-start justify-between">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
                     <div>
                       <h2 className="text-sm font-bold text-slate-900">
-                        Penjualan harian
+                        Penjualan bulanan
                       </h2>
                       <p className="mt-0.5 text-xs text-slate-400">
-                        Pergerakan pendapatan dalam 7 hari terakhir
+                        Pergerakan pendapatan dalam 6 bulan terakhir
                       </p>
                     </div>
-                    <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-600">
-                      7 hari
-                    </span>
+
+                    <div className="flex items-center gap-2">
+                      {activeChartPoint && (
+                        <span className="rounded-lg bg-sky-50 px-2.5 py-1 text-[11px] font-semibold text-sky-700">
+                          {activeChartPoint.fullLabel}:{' '}
+                          {formatRupiah(activeChartPoint.total)} ({activeChartPoint.count} lunas)
+                        </span>
+                      )}
+                      <span className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-medium text-slate-600">
+                        6 bulan
+                      </span>
+                    </div>
                   </div>
 
                   {/* SVG Line & Area Chart */}
@@ -744,7 +906,6 @@ export default function AdminWorkspace({
                         </linearGradient>
                       </defs>
 
-                      {/* Horizontal Gridlines & Y Labels */}
                       {[0, 0.25, 0.5, 0.75, 1].map((step) => {
                         const y = 180 - step * 150;
                         const val = Math.round(chartMax * step);
@@ -772,18 +933,17 @@ export default function AdminWorkspace({
                         );
                       })}
 
-                      {/* Polyline & Area */}
                       {(() => {
-                        const points = last7DaysChart.map((d, idx) => {
-                          const x = 85 + idx * 86;
+                        const points = last6MonthsChart.map((d, idx) => {
+                          const x = 90 + idx * 102;
                           const y = 180 - (d.total / chartMax) * 150;
-                          return { x, y, ...d };
+                          return { x, y, idx, ...d };
                         });
 
                         const polylineStr = points
                           .map((p) => `${p.x},${p.y}`)
                           .join(' ');
-                        const areaStr = `85,180 ${polylineStr} ${
+                        const areaStr = `90,180 ${polylineStr} ${
                           points[points.length - 1].x
                         },180`;
 
@@ -801,26 +961,37 @@ export default function AdminWorkspace({
                               strokeLinejoin="round"
                               points={polylineStr}
                             />
-                            {points.map((p) => (
-                              <g key={p.key}>
-                                <circle
-                                  cx={p.x}
-                                  cy={p.y}
-                                  r="4.5"
-                                  fill="#FFFFFF"
-                                  stroke="#0EA5E9"
-                                  strokeWidth="2.5"
-                                />
-                                <text
-                                  x={p.x}
-                                  y="204"
-                                  textAnchor="middle"
-                                  className="fill-slate-400 text-[10px]"
+                            {points.map((p) => {
+                              const isHovered = hoveredMonthIdx === p.idx;
+                              return (
+                                <g
+                                  key={p.key}
+                                  className="cursor-pointer"
+                                  onMouseEnter={() => setHoveredMonthIdx(p.idx)}
                                 >
-                                  {p.label}
-                                </text>
-                              </g>
-                            ))}
+                                  <circle
+                                    cx={p.x}
+                                    cy={p.y}
+                                    r={isHovered ? '6' : '4.5'}
+                                    fill="#FFFFFF"
+                                    stroke="#0EA5E9"
+                                    strokeWidth={isHovered ? '3' : '2.5'}
+                                  />
+                                  <text
+                                    x={p.x}
+                                    y="204"
+                                    textAnchor="middle"
+                                    className={`text-[10px] ${
+                                      isHovered
+                                        ? 'fill-sky-600 font-bold'
+                                        : 'fill-slate-400'
+                                    }`}
+                                  >
+                                    {p.label}
+                                  </text>
+                                </g>
+                              );
+                            })}
                           </>
                         );
                       })()}
@@ -943,8 +1114,14 @@ export default function AdminWorkspace({
                               {order.dateLabel}
                             </td>
                             <td className="py-3.5">
-                              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
-                                LUNAS
+                              <span
+                                className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
+                                  order.status === 'RETUR'
+                                    ? 'border-rose-200 bg-rose-50 text-rose-700'
+                                    : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                }`}
+                              >
+                                {order.status}
                               </span>
                             </td>
                             <td className="py-3.5 text-right font-bold text-slate-900">
@@ -994,7 +1171,6 @@ export default function AdminWorkspace({
                         </p>
                       </div>
 
-                      {/* Filter Tipe Stok (Ready Stock vs Pre-Order) */}
                       <div className="flex flex-wrap gap-1.5">
                         {(
                           [
@@ -1022,7 +1198,6 @@ export default function AdminWorkspace({
                       </div>
                     </div>
 
-                    {/* Filter Kategori */}
                     <div className="mt-3 flex flex-wrap gap-1.5">
                       {['Semua', 'Apparel', 'Aksesoris'].map((cat) => (
                         <button
@@ -1067,7 +1242,6 @@ export default function AdminWorkspace({
                               key={product.id}
                               className="flex flex-col justify-between gap-4 py-4"
                             >
-                              {/* Baris Atas: Nama, Badge & Switch Ready Stock / Pre-Order */}
                               <div className="flex flex-wrap items-center justify-between gap-3">
                                 <div className="space-y-1">
                                   <div className="flex flex-wrap items-center gap-2">
@@ -1081,12 +1255,16 @@ export default function AdminWorkspace({
                                       className={`rounded-md px-2 py-0.5 text-[10px] font-bold ${
                                         product.isPreOrder
                                           ? 'bg-amber-100 text-amber-800'
-                                          : 'bg-sky-100 text-sky-800'
+                                          : product.stock === 0
+                                            ? 'bg-rose-100 text-rose-700'
+                                            : 'bg-sky-100 text-sky-800'
                                       }`}
                                     >
                                       {product.isPreOrder
                                         ? 'Pre-Order'
-                                        : 'Ready Stock'}
+                                        : product.stock === 0
+                                          ? 'Stok Habis (0)'
+                                          : 'Ready Stock'}
                                     </span>
                                     <span
                                       className={`rounded-md px-2 py-0.5 text-[10px] font-semibold ${
@@ -1108,7 +1286,6 @@ export default function AdminWorkspace({
                                   </p>
                                 </div>
 
-                                {/* Switch Cepat: Ready Stock vs Pre-Order */}
                                 <div className="inline-flex rounded-xl border border-slate-200 bg-slate-100 p-0.5">
                                   <button
                                     type="button"
@@ -1165,9 +1342,7 @@ export default function AdminWorkspace({
                                 </div>
                               </div>
 
-                              {/* Baris Bawah: Input Harga, Input Stok / Kuota PO & Aksi */}
                               <div className="flex flex-wrap items-center gap-2">
-                                {/* Quick Price Control */}
                                 <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1">
                                   <span className="mr-1 text-[11px] font-medium text-slate-500">
                                     Rp
@@ -1190,7 +1365,6 @@ export default function AdminWorkspace({
                                   />
                                 </div>
 
-                                {/* Quick Stock / Kuota PO Control */}
                                 <div className="flex items-center rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1">
                                   <span className="mr-1.5 text-[11px] font-medium text-slate-500">
                                     {product.isPreOrder ? 'Kuota PO:' : 'Stok:'}
@@ -1212,7 +1386,6 @@ export default function AdminWorkspace({
                                   />
                                 </div>
 
-                                {/* Save Price & Stock Button */}
                                 {isChanged && (
                                   <button
                                     type="button"
@@ -1292,7 +1465,7 @@ export default function AdminWorkspace({
           )}
 
           {/* ==========================================================
-              TAB 3: LAPORAN & PESANAN MASUK (OTOMATIS LUNAS)
+              TAB 3: LAPORAN & PESANAN MASUK
              ========================================================== */}
           {activeTab === 'laporan' && (
             <div className="space-y-6">
@@ -1305,27 +1478,55 @@ export default function AdminWorkspace({
                     Laporan & Pesanan Masuk
                   </h1>
                   <p className="mt-1 text-xs text-slate-500">
-                    Seluruh pesanan yang masuk telah terbayar lunas. Pantau detail per region dan unduh laporan CSV.
+                    Seluruh pesanan yang masuk telah terbayar lunas. Laporan CSV ke Excel otomatis terbuka setelah data 1 bulan penuh terkumpul.
                   </p>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleExportCsv}
-                  className="inline-flex items-center gap-2 self-start rounded-xl bg-sky-500 px-4 py-2.5 text-xs font-bold text-white shadow-xs hover:bg-sky-600 sm:self-auto"
-                >
-                  Unduh Laporan CSV ↓
-                </button>
+                <div className="flex flex-col items-start gap-1 sm:items-end">
+                  <button
+                    type="button"
+                    onClick={handleExportCsv}
+                    disabled={!isSelectedMonthCompleted}
+                    className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold shadow-xs transition ${
+                      isSelectedMonthCompleted
+                        ? 'bg-sky-500 text-white hover:bg-sky-600'
+                        : 'cursor-not-allowed border border-slate-200 bg-slate-100 text-slate-400'
+                    }`}
+                  >
+                    {isSelectedMonthCompleted
+                      ? 'Unduh Laporan CSV ↓'
+                      : 'Unduh Laporan CSV 🔒'}
+                  </button>
+                  {!isSelectedMonthCompleted && (
+                    <span className="text-[11px] font-medium text-amber-600">
+                      Menunggu 1 bulan penuh • Terbuka {unlockNextMonthLabel}
+                    </span>
+                  )}
+                </div>
               </div>
 
-              {/* Search Bar */}
+              {/* Filter Bulan & Search Bar */}
               <div className="flex flex-col justify-between gap-3 rounded-2xl border border-slate-200/80 bg-white p-4 shadow-2xs sm:flex-row sm:items-center">
-                <p className="text-xs font-semibold text-slate-600">
-                  Total Pesanan Lunas:{' '}
-                  <span className="font-extrabold text-emerald-600">
-                    {filteredReportOrders.length} transaksi
-                  </span>
-                </p>
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <select
+                    value={selectedReportMonth}
+                    onChange={(e) => setSelectedReportMonth(e.target.value)}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 font-bold text-slate-800 focus:border-sky-400 focus:outline-none"
+                  >
+                    {reportMonthOptions.map((opt) => (
+                      <option key={opt.key} value={opt.key}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+
+                  <p className="font-semibold text-slate-600">
+                    Total Pesanan Lunas:{' '}
+                    <span className="font-extrabold text-emerald-600">
+                      {filteredReportPaid.length} transaksi
+                    </span>
+                  </p>
+                </div>
 
                 <input
                   type="text"
@@ -1340,7 +1541,7 @@ export default function AdminWorkspace({
               <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-2xs">
                 {filteredReportOrders.length === 0 ? (
                   <div className="rounded-xl border border-dashed border-slate-200 p-10 text-center text-xs text-slate-500">
-                    Tidak ada pesanan yang cocok dengan pencarian.
+                    Tidak ada pesanan pada periode ini.
                   </div>
                 ) : (
                   <div className="divide-y divide-slate-100">
@@ -1359,8 +1560,14 @@ export default function AdminWorkspace({
                               <span className="rounded-md bg-slate-100 px-2.5 py-0.5 text-[11px] font-bold text-slate-700">
                                 {order.deliveryMethod}
                               </span>
-                              <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[10px] font-bold text-emerald-700">
-                                LUNAS
+                              <span
+                                className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${
+                                  order.status === 'RETUR'
+                                    ? 'border-rose-200 bg-rose-50 text-rose-700'
+                                    : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                }`}
+                              >
+                                {order.status}
                               </span>
                               <span className="text-[11px] text-slate-400">
                                 • {order.dateLabel}
@@ -1387,7 +1594,13 @@ export default function AdminWorkspace({
                                   </span>
                                 </p>
                               ))}
-                              <p className="mt-1 font-extrabold text-sky-600">
+                              <p
+                                className={`mt-1 font-extrabold ${
+                                  order.status === 'RETUR'
+                                    ? 'text-rose-600 line-through'
+                                    : 'text-sky-600'
+                                }`}
+                              >
                                 Total Bayar: {formatRupiah(order.totalAmount)}{' '}
                                 {order.paymentProof
                                   ? `(${order.paymentProof})`
@@ -1403,8 +1616,30 @@ export default function AdminWorkspace({
                             )}
                           </div>
 
-                          {waUrl && (
-                            <div className="shrink-0">
+                          <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            {order.status === 'LUNAS' && (
+                              <button
+                                type="button"
+                                disabled={isReturPending}
+                                onClick={() => {
+                                  if (
+                                    !window.confirm(
+                                      `Tandai pesanan ${order.orderCode} sebagai RETUR? Pendapatan akan dikurangi dan stok dikembalikan.`
+                                    )
+                                  ) {
+                                    return;
+                                  }
+                                  startReturTransition(async () => {
+                                    await markOrderAsRetur(order.id);
+                                  });
+                                }}
+                                className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 transition hover:bg-rose-100 disabled:opacity-50"
+                              >
+                                Retur
+                              </button>
+                            )}
+
+                            {waUrl && (
                               <a
                                 href={waUrl}
                                 target="_blank"
@@ -1413,8 +1648,8 @@ export default function AdminWorkspace({
                               >
                                 Chat WA Pembeli ({order.whatsapp}) ↗
                               </a>
-                            </div>
-                          )}
+                            )}
+                          </div>
                         </div>
                       );
                     })}

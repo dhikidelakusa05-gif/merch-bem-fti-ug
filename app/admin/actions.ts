@@ -250,3 +250,49 @@ export async function deleteProduct(formData: FormData) {
   revalidatePath('/');
   revalidatePath('/pesanan');
 }
+
+// 8. Retur Pesanan & Kembalikan Stok Produk
+export async function markOrderAsRetur(
+  orderId: number
+): Promise<{ error?: string; success?: boolean }> {
+  const admin = await requireAdmin();
+  if (!admin) {
+    return { error: 'Sesi admin tidak valid.' };
+  }
+
+  if (!orderId) {
+    return { error: 'ID pesanan tidak valid.' };
+  }
+
+  try {
+    const order = await db.orm.public.Order.where({ id: orderId }).first();
+    if (!order || order.status === 'RETUR') {
+      return { error: 'Pesanan tidak ditemukan atau sudah diretur.' };
+    }
+
+    const orderItems = await db.orm.public.OrderItem.where({ orderId }).all();
+
+    await db.orm.public.Order.where({ id: orderId }).update({
+      status: 'RETUR',
+    });
+
+    for (const item of orderItems) {
+      const prod = await db.orm.public.Product.where({
+        id: item.productId,
+      }).first();
+      if (prod) {
+        await db.orm.public.Product.where({ id: prod.id }).update({
+          stock: prod.stock + item.quantity,
+        });
+      }
+    }
+
+    revalidatePath('/admin');
+    revalidatePath('/');
+    revalidatePath('/pesanan');
+    return { success: true };
+  } catch (err) {
+    console.error('Retur order error:', err);
+    return { error: 'Gagal memproses retur pesanan.' };
+  }
+}
