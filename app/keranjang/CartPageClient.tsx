@@ -5,7 +5,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '../context/CartContext';
 import { SessionUser } from '../components/NavbarClient';
-import QrisPaymentModal from '../components/QrisPaymentModal';
+import QrisPaymentModal, {
+  CheckoutPayload,
+} from '../components/QrisPaymentModal';
 
 const REGIONS = ['Depok', 'Karawaci', 'Kalimalang', 'Cengkareng'] as const;
 type Region = (typeof REGIONS)[number];
@@ -36,55 +38,40 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
   const [whatsapp, setWhatsapp] = useState(user?.whatsapp || '');
   const [notes, setNotes] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [activeOrder, setActiveOrder] = useState<{
-    orderCode: string;
-    totalAmount: number;
-    customerName: string;
-  } | null>(null);
+  const [pendingCheckout, setPendingCheckout] =
+    useState<CheckoutPayload | null>(null);
 
-  const handleCheckout = async () => {
+  const handleOpenPayment = () => {
     setErrorMsg('');
 
-    if (!customerName.trim() || !npm.trim() || !kelas.trim() || !whatsapp.trim()) {
-      setErrorMsg('Lengkapi Nama, NPM, Kelas, dan No. WhatsApp terlebih dahulu.');
+    if (
+      !customerName.trim() ||
+      !npm.trim() ||
+      !kelas.trim() ||
+      !whatsapp.trim()
+    ) {
+      setErrorMsg(
+        'Lengkapi Nama, NPM, Kelas, dan No. WhatsApp terlebih dahulu.'
+      );
       return;
     }
 
-    setIsSubmitting(true);
-    try {
-      const res = await fetch('/api/payment/create', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          items,
-          region,
-          customerName: customerName.trim(),
-          npm: npm.trim(),
-          kelas: kelas.trim(),
-          whatsapp: whatsapp.trim(),
-          notes: notes.trim(),
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) {
-        setErrorMsg(data.error || 'Gagal memproses transaksi.');
-        return;
-      }
-
-      clearCart();
-      setActiveOrder({
-        orderCode: data.orderCode,
-        totalAmount: data.totalAmount,
-        customerName: customerName.trim(),
-      });
-    } catch {
-      setErrorMsg('Terjadi gangguan jaringan. Silakan coba lagi.');
-    } finally {
-      setIsSubmitting(false);
-    }
+    setPendingCheckout({
+      items: items.map((i) => ({
+        productId: i.productId,
+        name: i.name,
+        price: i.price,
+        size: i.size,
+        quantity: i.quantity,
+      })),
+      region,
+      customerName: customerName.trim(),
+      npm: npm.trim(),
+      kelas: kelas.trim(),
+      whatsapp: whatsapp.trim(),
+      notes: notes.trim(),
+    });
   };
 
   return (
@@ -114,7 +101,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
         )}
       </div>
 
-      {items.length === 0 && !activeOrder ? (
+      {items.length === 0 && !pendingCheckout ? (
         <div className="rounded-2xl border border-dashed border-sky-200 bg-white p-14 text-center">
           <p className="text-base font-bold text-[#071E3D]">
             Keranjang belanja Anda masih kosong
@@ -385,30 +372,28 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
 
               <button
                 type="button"
-                disabled={isSubmitting}
-                onClick={handleCheckout}
-                className="mt-5 w-full rounded-xl bg-linear-to-r from-[#0B2D52] via-[#0F4C81] to-sky-600 py-3.5 text-xs font-extrabold text-white shadow-sm transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950 disabled:opacity-50"
+                onClick={handleOpenPayment}
+                className="mt-5 w-full rounded-xl bg-linear-to-r from-[#0B2D52] via-[#0F4C81] to-sky-600 py-3.5 text-xs font-extrabold text-white shadow-sm transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950"
               >
-                {isSubmitting
-                  ? 'Menyiapkan Pembayaran...'
-                  : 'Lanjut ke Pembayaran →'}
+                Lanjut ke Pembayaran →
               </button>
 
               <p className="mt-3 text-center text-[11px] text-slate-400">
-                Pembayaran via QRIS GoPay Merchant FTI LEGACY &amp; Transfer BRI
+                Pembayaran resmi via QRIS FTI LEGACY
               </p>
             </div>
           </div>
         </div>
       )}
 
-      {activeOrder && (
+      {pendingCheckout && (
         <QrisPaymentModal
-          orderCode={activeOrder.orderCode}
-          totalAmount={activeOrder.totalAmount}
-          customerName={activeOrder.customerName}
+          checkoutData={pendingCheckout}
+          totalAmount={subtotal}
+          onClose={() => setPendingCheckout(null)}
           onSuccess={() => {
-            setActiveOrder(null);
+            clearCart();
+            setPendingCheckout(null);
             router.push('/pesanan');
             router.refresh();
           }}

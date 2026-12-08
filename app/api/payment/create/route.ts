@@ -67,6 +67,7 @@ export async function POST(req: Request) {
       kelas,
       whatsapp,
       notes,
+      paymentMethod,
     }: {
       items: CheckoutItemInput[];
       region: string;
@@ -74,6 +75,7 @@ export async function POST(req: Request) {
       kelas: string;
       whatsapp: string;
       notes?: string;
+      paymentMethod?: string;
     } = body;
 
     if (!Array.isArray(items) || items.length === 0) {
@@ -92,6 +94,7 @@ export async function POST(req: Request) {
       ? region
       : 'Depok';
     const cleanNotes = notes ? String(notes).trim().slice(0, 300) : null;
+    const cleanPaymentProof = String(paymentMethod || 'QRIS').trim().slice(0, 120);
 
     if (!cleanName || !cleanKelas || !cleanWhatsapp) {
       return NextResponse.json(
@@ -182,7 +185,7 @@ export async function POST(req: Request) {
       notes: cleanNotes,
       totalAmount,
       status: 'LUNAS',
-      paymentProof: 'QRIS GoPay Merchant',
+      paymentProof: cleanPaymentProof,
     });
 
     const orderId =
