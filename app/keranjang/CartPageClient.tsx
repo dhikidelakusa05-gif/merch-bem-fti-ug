@@ -151,7 +151,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
   };
 
   // =========================================================================
-  // TAHAP 1 SETELAH CHECKOUT: LAYAR SCAN QRIS DINAMIS (NOMINAL OTOMATIS TERISI)
+  // TAHAP 1 SETELAH CHECKOUT: LAYAR SCAN QRIS
   // =========================================================================
   if (completedOrder && postCheckoutStep === 'QRIS') {
     const qrImageSrc = dynamicQrUrl || '/images/qris-fti-legacy.jpeg';
@@ -168,13 +168,8 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
           </h1>
 
           <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-            Nominal{' '}
-            <strong className="text-[#071E3D]">
-              {formatRupiah(completedOrder.totalAmount)}
-            </strong>{' '}
-            sudah terisi otomatis saat Anda scan kode{' '}
-            <strong>QRIS FTI LEGACY</strong> di aplikasi M-Banking atau
-            E-Wallet.
+            Silakan scan kode <strong>QRIS FTI LEGACY</strong> di bawah ini
+            menggunakan aplikasi M-Banking atau E-Wallet Anda.
           </p>
 
           {/* Info Kode & Total Tagihan */}
@@ -186,30 +181,23 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
               </p>
             </div>
             <div className="text-right">
-              <p className="text-[11px] text-slate-500">Total Otomatis</p>
+              <p className="text-[11px] text-slate-500">Total Pembayaran</p>
               <p className="text-lg font-extrabold text-emerald-600">
                 {formatRupiah(completedOrder.totalAmount)}
               </p>
             </div>
           </div>
 
-          {/* Kartu QRIS Dinamis */}
+          {/* Kartu QRIS */}
           <div className="mt-5 flex flex-col items-center rounded-2xl border border-sky-200 bg-linear-to-b from-sky-50/60 to-white p-5">
-            <div className="mb-3 flex items-center gap-2">
-              <span className="rounded-md bg-[#0B2D52] px-2.5 py-0.5 text-[10px] font-extrabold tracking-wider text-white uppercase">
-                QRIS • FTI LEGACY
-              </span>
-              {dynamicQrUrl && (
-                <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
-                  ✓ Nominal Terkunci
-                </span>
-              )}
-            </div>
+            <span className="mb-3 rounded-md bg-[#0B2D52] px-3 py-1 text-[10px] font-extrabold tracking-wider text-white uppercase">
+              QRIS • FTI LEGACY
+            </span>
 
             <div className="w-60 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xs">
               <img
                 src={qrImageSrc}
-                alt="QRIS Dinamis Resmi FTI LEGACY"
+                alt="QRIS Resmi FTI LEGACY"
                 className="h-auto w-full rounded-xl object-contain"
               />
             </div>
@@ -218,8 +206,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
               Tagihan:{' '}
               <span className="font-extrabold text-[#071E3D]">
                 {formatRupiah(completedOrder.totalAmount)}
-              </span>{' '}
-              (Tidak perlu ketik nominal manual)
+              </span>
             </p>
 
             <a
@@ -731,7 +718,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
               </button>
 
               <p className="mt-3 text-center text-[11px] text-slate-400">
-                Nominal pembayaran terisi otomatis via QRIS FTI LEGACY
+                Pembayaran resmi via QRIS FTI LEGACY
               </p>
             </div>
           </div>
