@@ -1,9 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useCart } from '../context/CartContext';
 import { SessionUser } from '../components/NavbarClient';
+import { generateDynamicQrisDataUrl } from '../../lib/dynamicQris';
 
 const REGIONS = ['Depok', 'Karawaci', 'Kalimalang', 'Cengkareng'] as const;
 type Region = (typeof REGIONS)[number];
@@ -59,6 +60,30 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
   const [postCheckoutStep, setPostCheckoutStep] = useState<'QRIS' | 'RECEIPT'>(
     'QRIS'
   );
+  const [dynamicQrUrl, setDynamicQrUrl] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    if (!completedOrder) {
+      setDynamicQrUrl(null);
+      return;
+    }
+
+    generateDynamicQrisDataUrl(
+      '/images/qris-fti-legacy.jpeg',
+      completedOrder.totalAmount
+    )
+      .then((url) => {
+        if (active) setDynamicQrUrl(url);
+      })
+      .catch(() => {
+        if (active) setDynamicQrUrl(null);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [completedOrder]);
 
   const handleCheckout = async () => {
     setErrorMsg('');
@@ -126,9 +151,11 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
   };
 
   // =========================================================================
-  // TAHAP 1 SETELAH CHECKOUT: LAYAR SCAN QRIS DULU
+  // TAHAP 1 SETELAH CHECKOUT: LAYAR SCAN QRIS DINAMIS (NOMINAL OTOMATIS TERISI)
   // =========================================================================
   if (completedOrder && postCheckoutStep === 'QRIS') {
+    const qrImageSrc = dynamicQrUrl || '/images/qris-fti-legacy.jpeg';
+
     return (
       <main className="mx-auto max-w-xl px-4 py-10 sm:px-6">
         <div className="rounded-3xl border border-sky-100 bg-white p-6 text-center shadow-sm sm:p-8">
@@ -141,8 +168,13 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
           </h1>
 
           <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-            Silakan scan kode <strong>QRIS FTI LEGACY</strong> di bawah ini
-            sesuai total tagihan menggunakan E-Wallet atau Mobile Banking Anda.
+            Nominal{' '}
+            <strong className="text-[#071E3D]">
+              {formatRupiah(completedOrder.totalAmount)}
+            </strong>{' '}
+            sudah terisi otomatis saat Anda scan kode{' '}
+            <strong>QRIS FTI LEGACY</strong> di aplikasi M-Banking atau
+            E-Wallet.
           </p>
 
           {/* Info Kode & Total Tagihan */}
@@ -154,26 +186,45 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
               </p>
             </div>
             <div className="text-right">
-              <p className="text-[11px] text-slate-500">Total Pembayaran</p>
+              <p className="text-[11px] text-slate-500">Total Otomatis</p>
               <p className="text-lg font-extrabold text-emerald-600">
                 {formatRupiah(completedOrder.totalAmount)}
               </p>
             </div>
           </div>
 
-          {/* Kartu QRIS */}
-          <div className="mt-5 flex flex-col items-center rounded-2xl border border-slate-200 bg-white p-4">
-            <div className="w-60 overflow-hidden rounded-xl border border-slate-100">
+          {/* Kartu QRIS Dinamis */}
+          <div className="mt-5 flex flex-col items-center rounded-2xl border border-sky-200 bg-linear-to-b from-sky-50/60 to-white p-5">
+            <div className="mb-3 flex items-center gap-2">
+              <span className="rounded-md bg-[#0B2D52] px-2.5 py-0.5 text-[10px] font-extrabold tracking-wider text-white uppercase">
+                QRIS • FTI LEGACY
+              </span>
+              {dynamicQrUrl && (
+                <span className="rounded-md bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                  ✓ Nominal Terkunci
+                </span>
+              )}
+            </div>
+
+            <div className="w-60 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xs">
               <img
-                src="/images/qris-fti-legacy.jpeg"
-                alt="QRIS Resmi FTI LEGACY"
-                className="h-auto w-full object-contain"
+                src={qrImageSrc}
+                alt="QRIS Dinamis Resmi FTI LEGACY"
+                className="h-auto w-full rounded-xl object-contain"
               />
             </div>
 
+            <p className="mt-2.5 text-[11px] font-semibold text-slate-600">
+              Tagihan:{' '}
+              <span className="font-extrabold text-[#071E3D]">
+                {formatRupiah(completedOrder.totalAmount)}
+              </span>{' '}
+              (Tidak perlu ketik nominal manual)
+            </p>
+
             <a
-              href="/images/qris-fti-legacy.jpeg"
-              download={`QRIS-FTI-LEGACY-${completedOrder.orderCode}.jpeg`}
+              href={qrImageSrc}
+              download={`QRIS-FTI-LEGACY-${completedOrder.orderCode}.png`}
               className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-xs font-bold text-[#0F4C81] transition hover:bg-sky-100"
             >
               ⬇ Simpan Gambar QRIS
@@ -204,7 +255,6 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
           <div className="bg-linear-to-r from-[#061A35] via-[#0B2D52] to-[#0F4C81] px-6 py-5 text-white sm:px-8">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-3">
-                {/* Emblem Akademik / Kampus */}
                 <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-white/10 text-cyan-300">
                   <svg
                     className="h-6 w-6"
@@ -681,7 +731,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
               </button>
 
               <p className="mt-3 text-center text-[11px] text-slate-400">
-                Pembayaran langsung via QRIS GoPay Merchant FTI LEGACY
+                Nominal pembayaran terisi otomatis via QRIS FTI LEGACY
               </p>
             </div>
           </div>
