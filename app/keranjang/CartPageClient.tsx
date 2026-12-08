@@ -2,12 +2,8 @@
 
 import { useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { useCart } from '../context/CartContext';
 import { SessionUser } from '../components/NavbarClient';
-import QrisPaymentModal, {
-  CheckoutPayload,
-} from '../components/QrisPaymentModal';
 
 const REGIONS = ['Depok', 'Karawaci', 'Kalimalang', 'Cengkareng'] as const;
 type Region = (typeof REGIONS)[number];
@@ -21,7 +17,6 @@ function formatRupiah(angka: number) {
 }
 
 export default function CartPageClient({ user }: { user: SessionUser }) {
-  const router = useRouter();
   const {
     items,
     totalItems,
@@ -38,11 +33,16 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
   const [whatsapp, setWhatsapp] = useState(user?.whatsapp || '');
   const [notes, setNotes] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [pendingCheckout, setPendingCheckout] =
-    useState<CheckoutPayload | null>(null);
+  const [completedOrder, setCompletedOrder] = useState<{
+    orderCode: string;
+    totalAmount: number;
+    customerName: string;
+    region: string;
+  } | null>(null);
 
-  const handleOpenPayment = () => {
+  const handleCheckout = async () => {
     setErrorMsg('');
 
     if (
@@ -57,22 +57,124 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
       return;
     }
 
-    setPendingCheckout({
-      items: items.map((i) => ({
-        productId: i.productId,
-        name: i.name,
-        price: i.price,
-        size: i.size,
-        quantity: i.quantity,
-      })),
-      region,
-      customerName: customerName.trim(),
-      npm: npm.trim(),
-      kelas: kelas.trim(),
-      whatsapp: whatsapp.trim(),
-      notes: notes.trim(),
-    });
+    setIsSubmitting(true);
+    try {
+      const res = await fetch('/api/payment/create', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          items,
+          region,
+          customerName: customerName.trim(),
+          npm: npm.trim(),
+          kelas: kelas.trim(),
+          whatsapp: whatsapp.trim(),
+          notes: notes.trim(),
+          paymentMethod: 'QRIS GoPay Merchant',
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) {
+        setErrorMsg(data.error || 'Gagal memproses pesanan.');
+        return;
+      }
+
+      clearCart();
+      setCompletedOrder({
+        orderCode: data.orderCode,
+        totalAmount: data.totalAmount,
+        customerName: customerName.trim(),
+        region,
+      });
+    } catch {
+      setErrorMsg('Terjadi gangguan jaringan. Silakan coba lagi.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
+
+  // TAMPILAN LANGSUNG SETELAH CHECKOUT: TERIMA KASIH + QRIS
+  if (completedOrder) {
+    return (
+      <main className="mx-auto max-w-xl px-4 py-10 sm:px-6">
+        <div className="rounded-3xl border border-sky-100 bg-white p-6 text-center shadow-sm sm:p-8">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-xl font-extrabold text-emerald-700">
+            ✓
+          </div>
+
+          <span className="mt-4 inline-block rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">
+            Pesanan Tercatat • Region {completedOrder.region}
+          </span>
+
+          <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-[#071E3D]">
+            Terima Kasih Sudah Berbelanja!
+          </h1>
+
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
+            Data pesanan atas nama{' '}
+            <strong className="text-slate-700">
+              {completedOrder.customerName}
+            </strong>{' '}
+            sudah masuk ke sistem admin. Silakan langsung scan{' '}
+            <strong className="text-slate-700">QRIS FTI LEGACY</strong> di bawah
+            ini sesuai nominal tagihan.
+          </p>
+
+          {/* Info Kode & Total Tagihan */}
+          <div className="mt-5 flex items-center justify-between rounded-2xl border border-sky-100 bg-[#F3F9FD] px-4 py-3 text-left">
+            <div>
+              <p className="text-[11px] text-slate-500">Kode Pesanan</p>
+              <p className="font-mono text-sm font-extrabold text-[#071E3D]">
+                #{completedOrder.orderCode}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-[11px] text-slate-500">Total Scan QRIS</p>
+              <p className="text-lg font-extrabold text-emerald-600">
+                {formatRupiah(completedOrder.totalAmount)}
+              </p>
+            </div>
+          </div>
+
+          {/* Kartu QRIS Langsung */}
+          <div className="mt-5 flex flex-col items-center rounded-2xl border border-slate-200 bg-white p-4">
+            <div className="w-60 overflow-hidden rounded-xl border border-slate-100">
+              <img
+                src="/images/qris-fti-legacy.jpeg"
+                alt="QRIS Resmi FTI LEGACY"
+                className="h-auto w-full object-contain"
+              />
+            </div>
+
+            <a
+              href="/images/qris-fti-legacy.jpeg"
+              download={`QRIS-FTI-LEGACY-${completedOrder.orderCode}.jpeg`}
+              className="mt-3 inline-flex items-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 px-4 py-2 text-xs font-bold text-[#0F4C81] transition hover:bg-sky-100"
+            >
+              ⬇ Simpan Gambar QRIS
+            </a>
+          </div>
+
+          {/* Tombol Navigasi Selesai */}
+          <div className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <Link
+              href="/pesanan"
+              className="rounded-xl bg-linear-to-r from-[#0B2D52] via-[#0F4C81] to-sky-600 py-3 text-xs font-extrabold text-white shadow-xs transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950"
+            >
+              Lihat Pesanan Saya
+            </Link>
+            <Link
+              href="/#katalog"
+              className="rounded-xl border border-slate-200 bg-white py-3 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+            >
+              Kembali ke Katalog
+            </Link>
+          </div>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
@@ -101,7 +203,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
         )}
       </div>
 
-      {items.length === 0 && !pendingCheckout ? (
+      {items.length === 0 ? (
         <div className="rounded-2xl border border-dashed border-sky-200 bg-white p-14 text-center">
           <p className="text-base font-bold text-[#071E3D]">
             Keranjang belanja Anda masih kosong
@@ -372,32 +474,21 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
 
               <button
                 type="button"
-                onClick={handleOpenPayment}
-                className="mt-5 w-full rounded-xl bg-linear-to-r from-[#0B2D52] via-[#0F4C81] to-sky-600 py-3.5 text-xs font-extrabold text-white shadow-sm transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950"
+                disabled={isSubmitting}
+                onClick={handleCheckout}
+                className="mt-5 w-full rounded-xl bg-linear-to-r from-[#0B2D52] via-[#0F4C81] to-sky-600 py-3.5 text-xs font-extrabold text-white shadow-sm transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950 disabled:opacity-50"
               >
-                Lanjut ke Pembayaran →
+                {isSubmitting
+                  ? 'Menyimpan Pesanan...'
+                  : 'Checkout & Scan QRIS →'}
               </button>
 
               <p className="mt-3 text-center text-[11px] text-slate-400">
-                Pembayaran resmi via QRIS FTI LEGACY
+                Pembayaran langsung via QRIS GoPay Merchant FTI LEGACY
               </p>
             </div>
           </div>
         </div>
-      )}
-
-      {pendingCheckout && (
-        <QrisPaymentModal
-          checkoutData={pendingCheckout}
-          totalAmount={subtotal}
-          onClose={() => setPendingCheckout(null)}
-          onSuccess={() => {
-            clearCart();
-            setPendingCheckout(null);
-            router.push('/pesanan');
-            router.refresh();
-          }}
-        />
       )}
     </main>
   );
