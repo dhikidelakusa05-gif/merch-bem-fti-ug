@@ -1,68 +1,45 @@
-// use prisma-8
-
-model User {
-  id        Int               @id @default(autoincrement())
-  name      String
-  email     String            @unique
-  npm       String            @unique
-  jurusan   String            @default("Informatika")
-  kelas     String
-  whatsapp  String
-  password  String
-  createdAt DateTime          @default(now()) @onCreate(now())
-  updatedAt temporal.UpdatedAt
-}
-
-model Admin {
-  id        Int               @id @default(autoincrement())
-  username  String            @unique
-  password  String
-  name      String
-  createdAt DateTime          @default(now()) @onCreate(now())
-  updatedAt temporal.UpdatedAt
+enum OrderStatus {
+  PENDING
+  LUNAS
+  RETUR
 }
 
 model Product {
-  id          Int               @id @default(autoincrement())
+  id          String      @id @default(cuid())
   name        String
-  slug        String            @unique
-  description String?
+  slug        String      @unique
   price       Int
-  stock       Int               @default(0)
-  category    String
-  imageUrl    String?
-  isPreOrder  Boolean           @default(false)
-  isActive    Boolean           @default(true)
+  stock       Int         @default(0) // 0 = Stok Habis (tombol beli otomatis nonaktif)
+  isPreOrder  Boolean     @default(false)
+  isActive    Boolean     @default(true)
   orderItems  OrderItem[]
-  createdAt   DateTime          @default(now()) @onCreate(now())
-  updatedAt   temporal.UpdatedAt
+  createdAt   DateTime    @default(now())
+  updatedAt   DateTime    @updatedAt
 }
 
 model Order {
-  id             Int               @id @default(autoincrement())
-  orderCode      String            @unique
-  customerName   String
-  npm            String?
-  kelas          String?
-  whatsapp       String
-  deliveryMethod String            @default("Depok")
-  notes          String?
-  totalAmount    Int
-  status         String            @default("PENDING")
-  paymentProof   String?
-  snapToken      String?
-  items          OrderItem[]
-  createdAt      DateTime          @default(now()) @onCreate(now())
-  updatedAt      temporal.UpdatedAt
+  id            String      @id @default(cuid())
+  orderCode     String      @unique // Contoh: 08122026-504DPK-12
+  buyerName     String
+  npm           String
+  kelas         String      // Contoh: 2IA10
+  phone         String      // Contoh: 081517980878
+  region        String      // DPK, KLM, CGK, KRC
+  paymentMethod String      @default("QRIS GoPay Merchant")
+  status        OrderStatus @default(PENDING)
+  totalAmount   Int
+  items         OrderItem[]
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
 }
 
 model OrderItem {
-  id        Int     @id @default(autoincrement())
-  order     Order   @relation(fields: [orderId], references: [id])
-  orderId   Int
-  product   Product @relation(fields: [productId], references: [id])
-  productId Int
-  size      String?
+  id        String  @id @default(cuid())
+  orderId   String
+  productId String
+  size      String? // S, M, L, XL, XXL, XXXL, atau Standar
   quantity  Int
   price     Int
+  order     Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id])
 }
