@@ -8,6 +8,25 @@ import { SessionUser } from '../components/NavbarClient';
 const REGIONS = ['Depok', 'Karawaci', 'Kalimalang', 'Cengkareng'] as const;
 type Region = (typeof REGIONS)[number];
 
+type OrderedItemSnapshot = {
+  productId: number;
+  name: string;
+  size: string;
+  quantity: number;
+  price: number;
+};
+
+type CompletedOrderData = {
+  orderCode: string;
+  totalAmount: number;
+  customerName: string;
+  npm: string;
+  kelas: string;
+  whatsapp: string;
+  region: string;
+  items: OrderedItemSnapshot[];
+};
+
 function formatRupiah(angka: number) {
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',
@@ -35,12 +54,11 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
   const [errorMsg, setErrorMsg] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  const [completedOrder, setCompletedOrder] = useState<{
-    orderCode: string;
-    totalAmount: number;
-    customerName: string;
-    region: string;
-  } | null>(null);
+  const [completedOrder, setCompletedOrder] =
+    useState<CompletedOrderData | null>(null);
+  const [postCheckoutStep, setPostCheckoutStep] = useState<'QRIS' | 'RECEIPT'>(
+    'QRIS'
+  );
 
   const handleCheckout = async () => {
     setErrorMsg('');
@@ -56,6 +74,14 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
       );
       return;
     }
+
+    const orderedItemsSnapshot: OrderedItemSnapshot[] = items.map((item) => ({
+      productId: item.productId,
+      name: item.name,
+      size: item.size,
+      quantity: item.quantity,
+      price: item.price,
+    }));
 
     setIsSubmitting(true);
     try {
@@ -85,8 +111,13 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
         orderCode: data.orderCode,
         totalAmount: data.totalAmount,
         customerName: customerName.trim(),
+        npm: npm.trim(),
+        kelas: kelas.trim().toUpperCase(),
+        whatsapp: whatsapp.trim(),
         region,
+        items: orderedItemsSnapshot,
       });
+      setPostCheckoutStep('QRIS');
     } catch {
       setErrorMsg('Terjadi gangguan jaringan. Silakan coba lagi.');
     } finally {
@@ -94,31 +125,24 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
     }
   };
 
-  // TAMPILAN LANGSUNG SETELAH CHECKOUT: TERIMA KASIH + QRIS
-  if (completedOrder) {
+  // =========================================================================
+  // TAHAP 1 SETELAH CHECKOUT: LAYAR SCAN QRIS DULU
+  // =========================================================================
+  if (completedOrder && postCheckoutStep === 'QRIS') {
     return (
       <main className="mx-auto max-w-xl px-4 py-10 sm:px-6">
         <div className="rounded-3xl border border-sky-100 bg-white p-6 text-center shadow-sm sm:p-8">
-          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-xl font-extrabold text-emerald-700">
-            ✓
-          </div>
-
-          <span className="mt-4 inline-block rounded-full bg-emerald-50 px-3 py-1 text-[11px] font-bold text-emerald-700">
-            Pesanan Tercatat • Region {completedOrder.region}
+          <span className="inline-block rounded-full bg-sky-50 px-3 py-1 text-[11px] font-bold tracking-wide text-[#0F4C81] uppercase">
+            Langkah 1 dari 2 • Pembayaran QRIS
           </span>
 
           <h1 className="mt-2 text-2xl font-extrabold tracking-tight text-[#071E3D]">
-            Terima Kasih Sudah Berbelanja!
+            Scan QRIS untuk Membayar
           </h1>
 
           <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
-            Data pesanan atas nama{' '}
-            <strong className="text-slate-700">
-              {completedOrder.customerName}
-            </strong>{' '}
-            sudah masuk ke sistem admin. Silakan langsung scan{' '}
-            <strong className="text-slate-700">QRIS FTI LEGACY</strong> di bawah
-            ini sesuai nominal tagihan.
+            Silakan scan kode <strong>QRIS FTI LEGACY</strong> di bawah ini
+            sesuai total tagihan menggunakan E-Wallet atau Mobile Banking Anda.
           </p>
 
           {/* Info Kode & Total Tagihan */}
@@ -130,14 +154,14 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
               </p>
             </div>
             <div className="text-right">
-              <p className="text-[11px] text-slate-500">Total Scan QRIS</p>
+              <p className="text-[11px] text-slate-500">Total Pembayaran</p>
               <p className="text-lg font-extrabold text-emerald-600">
                 {formatRupiah(completedOrder.totalAmount)}
               </p>
             </div>
           </div>
 
-          {/* Kartu QRIS Langsung */}
+          {/* Kartu QRIS */}
           <div className="mt-5 flex flex-col items-center rounded-2xl border border-slate-200 bg-white p-4">
             <div className="w-60 overflow-hidden rounded-xl border border-slate-100">
               <img
@@ -156,29 +180,203 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
             </a>
           </div>
 
-          {/* Tombol Navigasi Selesai */}
-          <div className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-            <Link
-              href="/pesanan"
-              className="rounded-xl bg-linear-to-r from-[#0B2D52] via-[#0F4C81] to-sky-600 py-3 text-xs font-extrabold text-white shadow-xs transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950"
-            >
-              Lihat Pesanan Saya
-            </Link>
-            <Link
-              href="/#katalog"
-              className="rounded-xl border border-slate-200 bg-white py-3 text-xs font-bold text-slate-700 transition hover:bg-slate-50"
-            >
-              Kembali ke Katalog
-            </Link>
+          {/* Tombol Lanjut ke Struk Pesanan Setelah Scan QRIS */}
+          <button
+            type="button"
+            onClick={() => setPostCheckoutStep('RECEIPT')}
+            className="mt-6 w-full rounded-xl bg-linear-to-r from-[#0B2D52] via-[#0F4C81] to-sky-600 py-3.5 text-xs font-extrabold text-white shadow-sm transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950"
+          >
+            Sudah Scan QRIS • Lihat Bukti Pesanan →
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  // =========================================================================
+  // TAHAP 2 SETELAH BAYAR QRIS: STRUK RESMI & RINCIAN PRODUK YANG DISIAPKAN
+  // =========================================================================
+  if (completedOrder && postCheckoutStep === 'RECEIPT') {
+    return (
+      <main className="mx-auto max-w-2xl px-4 py-10 sm:px-6">
+        <div className="overflow-hidden rounded-3xl border border-sky-100 bg-white shadow-sm">
+          {/* Header Identitas Resmi Universitas Gunadarma & BEM FTI UG */}
+          <div className="bg-linear-to-r from-[#061A35] via-[#0B2D52] to-[#0F4C81] px-6 py-5 text-white sm:px-8">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                {/* Emblem Akademik / Kampus */}
+                <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl border border-white/20 bg-white/10 text-cyan-300">
+                  <svg
+                    className="h-6 w-6"
+                    fill="none"
+                    viewBox="0 0 24 24"
+                    stroke="currentColor"
+                    strokeWidth={1.8}
+                  >
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M12 14l9-5-9-5-9 5 9 5z"
+                    />
+                    <path
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                      d="M12 14l6.16-3.422a12.083 12.083 0 01.665 6.479A11.952 11.952 0 0012 20.055a11.952 11.952 0 00-6.824-2.998 12.078 12.078 0 01.665-6.479L12 14z"
+                    />
+                  </svg>
+                </div>
+                <div>
+                  <p className="text-[10px] font-bold tracking-widest text-cyan-300 uppercase">
+                    Universitas Gunadarma • BEM FTI
+                  </p>
+                  <p className="text-sm font-extrabold tracking-tight text-white">
+                    FTI LEGACY Official Store
+                  </p>
+                  <p className="text-[11px] text-sky-200/80">
+                    Kabinet Nalasakti Abadi 2026/2027
+                  </p>
+                </div>
+              </div>
+
+              <span className="rounded-full border border-emerald-400/40 bg-emerald-500/20 px-3 py-1 text-[11px] font-extrabold text-emerald-200">
+                ✓ PEMBAYARAN LUNAS
+              </span>
+            </div>
+          </div>
+
+          {/* Isi Struk / Konfirmasi Pesanan */}
+          <div className="p-6 sm:p-8">
+            <div className="text-center">
+              <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-100 text-xl font-extrabold text-emerald-700">
+                ✓
+              </div>
+
+              <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-[#071E3D]">
+                Terima Kasih Sudah Berbelanja!
+              </h1>
+
+              <p className="mx-auto mt-1.5 max-w-md text-xs leading-relaxed text-slate-600">
+                Halo{' '}
+                <strong className="text-[#071E3D]">
+                  {completedOrder.customerName}
+                </strong>
+                , pesanan produk Anda telah masuk ke sistem kami dan{' '}
+                <strong className="text-[#0F4C81]">
+                  akan segera kami siapkan
+                </strong>{' '}
+                untuk pengambilan di{' '}
+                <strong className="text-[#071E3D]">
+                  Region {completedOrder.region}
+                </strong>
+                .
+              </p>
+            </div>
+
+            {/* Rincian Produk yang Dipesan */}
+            <div className="mt-6 rounded-2xl border border-sky-100 bg-[#F3F9FD]/70 p-4 sm:p-5">
+              <div className="flex items-center justify-between border-b border-sky-100 pb-3">
+                <span className="text-xs font-extrabold text-[#071E3D]">
+                  Rincian Produk Anda
+                </span>
+                <span className="font-mono text-xs font-bold text-[#0F4C81]">
+                  #{completedOrder.orderCode}
+                </span>
+              </div>
+
+              <div className="divide-y divide-sky-100/80 py-1">
+                {completedOrder.items.map((item, idx) => (
+                  <div
+                    key={`${item.productId}-${item.size}-${idx}`}
+                    className="flex items-center justify-between gap-3 py-3 text-xs"
+                  >
+                    <div>
+                      <p className="font-bold text-[#071E3D]">{item.name}</p>
+                      <p className="mt-0.5 text-[11px] text-slate-500">
+                        Ukuran / Varian:{' '}
+                        <span className="font-semibold text-slate-700">
+                          {item.size}
+                        </span>{' '}
+                        • Jumlah: {item.quantity} pcs
+                      </p>
+                    </div>
+                    <p className="shrink-0 font-extrabold text-[#071E3D]">
+                      {formatRupiah(item.price * item.quantity)}
+                    </p>
+                  </div>
+                ))}
+              </div>
+
+              <div className="flex items-center justify-between border-t border-sky-200/70 pt-3">
+                <span className="text-xs font-bold text-slate-600">
+                  Total Dibayar (QRIS)
+                </span>
+                <span className="text-base font-extrabold text-emerald-600">
+                  {formatRupiah(completedOrder.totalAmount)}
+                </span>
+              </div>
+            </div>
+
+            {/* Detail Identitas Mahasiswa */}
+            <div className="mt-4 grid grid-cols-2 gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-4 text-xs sm:grid-cols-3">
+              <div>
+                <p className="text-[10px] font-semibold text-slate-400 uppercase">
+                  Nama &amp; NPM
+                </p>
+                <p className="mt-0.5 font-bold text-slate-800">
+                  {completedOrder.customerName}
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  {completedOrder.npm} ({completedOrder.kelas})
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-semibold text-slate-400 uppercase">
+                  Region Kampus
+                </p>
+                <p className="mt-0.5 font-bold text-[#0F4C81]">
+                  Region {completedOrder.region}
+                </p>
+                <p className="text-[11px] text-slate-500">Universitas Gunadarma</p>
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <p className="text-[10px] font-semibold text-slate-400 uppercase">
+                  Status Pesanan
+                </p>
+                <p className="mt-0.5 font-bold text-emerald-700">
+                  Sedang Disiapkan
+                </p>
+                <p className="text-[11px] text-slate-500">
+                  Tercatat di Admin Bismit
+                </p>
+              </div>
+            </div>
+
+            {/* Tombol Navigasi Akhir */}
+            <div className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+              <Link
+                href="/pesanan"
+                className="rounded-xl bg-linear-to-r from-[#0B2D52] via-[#0F4C81] to-sky-600 py-3 text-center text-xs font-extrabold text-white shadow-xs transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950"
+              >
+                Lihat Pesanan Saya
+              </Link>
+              <Link
+                href="/#katalog"
+                className="rounded-xl border border-slate-200 bg-white py-3 text-center text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+              >
+                Kembali ke Katalog
+              </Link>
+            </div>
           </div>
         </div>
       </main>
     );
   }
 
+  // =========================================================================
+  // TAMPILAN UTAMA KERANJANG BELANJA
+  // =========================================================================
   return (
     <main className="mx-auto max-w-6xl px-4 py-10 sm:px-6">
-      {/* Header Atas */}
       <div className="mb-6 flex items-end justify-between">
         <div>
           <Link
@@ -344,7 +542,6 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
               </div>
 
               <div className="mt-4 space-y-3.5">
-                {/* Tab 4 Region */}
                 <div>
                   <label className="mb-1.5 block text-xs font-semibold text-slate-700">
                     Pilih Region *
@@ -479,7 +676,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
                 className="mt-5 w-full rounded-xl bg-linear-to-r from-[#0B2D52] via-[#0F4C81] to-sky-600 py-3.5 text-xs font-extrabold text-white shadow-sm transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950 disabled:opacity-50"
               >
                 {isSubmitting
-                  ? 'Menyimpan Pesanan...'
+                  ? 'Menyiapkan QRIS...'
                   : 'Checkout & Scan QRIS →'}
               </button>
 
