@@ -1,115 +1,176 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { revalidatePath } from 'next/cache';
 import { db } from '../../../../prisma/db';
 
-const MIDTRANS_BASE_URL =
-  process.env.MIDTRANS_IS_PRODUCTION === 'true'
-    ? 'https://app.midtrans.com/snap/v1/transactions'
-    : 'https://app.sandbox.midtrans.com/snap/v1/transactions';
+type CheckoutItemPayload = {
+  productId: number;
+  name?: string;
+  price?: number;
+  size?: string;
+  quantity: number;
+};
+
+const REGION_CODES: Record<string, string> = {
+  Depok: 'DPK',
+  Karawaci: 'KRC',
+  Kalimalang: 'KLM',
+  Cengkareng: 'CGK',
+};
+
+function buildOrderCode(npm: string, region: string, nextSequence: number): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'Asia/Jakarta',
+  }).formatToParts(new Date());
+
+  const day = parts.find((p) => p.type === 'day')?.value ?? '01';
+  const month = parts.find((p) => p.type === 'month')?.value ?? '01';
+  const year = parts.find((p) => p.type === 'year')?.value ?? '2026';
+
+  const npmPrefix = npm.replace(/\D/g, '').slice(0, 3) || '000';
+  const regionCode = REGION_CODES[region] ?? 'DPK';
+
+  return `${day}${month}${year}-${npmPrefix}${regionCode}-${nextSequence}`;
+}
 
 export async function POST(req: NextRequest) {
   try {
-    const serverKey = process.env.MIDTRANS_SERVER_KEY;
-    if (!serverKey) {
-      return NextResponse.json(
-        { error: 'Konfigurasi payment gateway belum lengkap.' },
-        { status: 500 }
-      );
-    }
-
     const body = await req.json();
-    const orderCode = String(body?.orderCode || '').trim();
+    const {
+      items,
+      region,
+      customerName,
+      npm,
+      kelas,
+      whatsapp,
+      notes,
+      paymentMethod,
+    } = body as {
+      items?: CheckoutItemPayload[];
+      region?: string;
+      customerName?: string;
+      npm?: string;
+      kelas?: string;
+      whatsapp?: string;
+      notes?: string;
+      paymentMethod?: string;
+    };
 
-    if (!orderCode) {
+    if (!Array.isArray(items) || items.length === 0) {
       return NextResponse.json(
-        { error: 'Kode pesanan wajib disertakan.' },
+        { error: 'Keranjang belanja masih kosong.' },
         { status: 400 }
       );
     }
 
-    // Ambil data pesanan & nominal asli langsung dari database
-    const order = await db.orm.public.Order.where({ orderCode }).first();
-    if (!order) {
+    if (
+      !customerName?.trim() ||
+      !npm?.trim() ||
+      !kelas?.trim() ||
+      !whatsapp?.trim() ||
+      !region?.trim()
+    ) {
       return NextResponse.json(
-        { error: 'Pesanan tidak ditemukan.' },
-        { status: 404 }
-      );
-    }
-
-    if (order.status === 'LUNAS') {
-      return NextResponse.json(
-        { error: 'Pesanan ini sudah dibayar lunas.' },
+        { error: 'Lengkapi Nama, NPM, Kelas, Region, dan No. WhatsApp.' },
         { status: 400 }
       );
     }
 
-    // Jika snapToken sudah pernah dibuat sebelumnya, gunakan ulang
-    if (order.snapToken) {
-      return NextResponse.json({
-        token: order.snapToken,
-        orderCode: order.orderCode,
+    // Validasi produk & stok di database
+    const verifiedItems: {
+      productId: number;
+      size: string;
+      quantity: number;
+      price: number;
+      currentStock: number;
+      isPreOrder: boolean;
+    }[] = [];
+
+    let totalAmount = 0;
+
+    for (const rawItem of items) {
+      const qty = Math.max(1, Math.floor(Number(rawItem.quantity) || 1));
+      const product = await db.orm.public.Product.where({
+        id: Number(rawItem.productId),
+      }).first();
+
+      if (!product || !product.isActive) {
+        return NextResponse.json(
+          { error: `Produk "${rawItem.name ?? 'Item'}" tidak tersedia.` },
+          { status: 400 }
+        );
+      }
+
+      if (!product.isPreOrder && product.stock < qty) {
+        return NextResponse.json(
+          {
+            error: `Stok "${product.name}" tidak mencukupi (tersisa ${product.stock} pcs).`,
+          },
+          { status: 400 }
+        );
+      }
+
+      totalAmount += product.price * qty;
+      verifiedItems.push({
+        productId: product.id,
+        size: (rawItem.size || 'Standar').trim(),
+        quantity: qty,
+        price: product.price,
+        currentStock: product.stock,
+        isPreOrder: product.isPreOrder,
       });
     }
 
-    const orderItems = await db.orm.public.OrderItem.where({
-      orderId: order.id,
-    }).all();
-    const products = await db.orm.public.Product.all();
-    const productMap = new Map(products.map((p) => [p.id, p.name]));
+    // Buat kode pesanan unik berurutan (format: DDMMYYYY-504DPK-12)
+    const existingOrders = await db.orm.public.Order.all();
+    const maxId = existingOrders.reduce((max, o) => (o.id > max ? o.id : max), 0);
+    const orderCode = buildOrderCode(npm.trim(), region.trim(), maxId + 1);
 
-    const itemDetails = orderItems.map((item) => ({
-      id: String(item.productId),
-      price: item.price,
-      quantity: item.quantity,
-      name: `${productMap.get(item.productId) ?? 'Merchandise FTI'}${
-        item.size ? ` (${item.size})` : ''
-      }`.slice(0, 50),
-    }));
-
-    const authString = Buffer.from(`${serverKey}:`).toString('base64');
-
-    const midtransRes = await fetch(MIDTRANS_BASE_URL, {
-      method: 'POST',
-      headers: {
-        Accept: 'application/json',
-        'Content-Type': 'application/json',
-        Authorization: `Basic ${authString}`,
-      },
-      body: JSON.stringify({
-        transaction_details: {
-          order_id: order.orderCode,
-          gross_amount: order.totalAmount,
-        },
-        item_details: itemDetails,
-        customer_details: {
-          first_name: order.customerName,
-          phone: order.whatsapp,
-        },
-      }),
+    // Simpan pesanan baru ke database (langsung masuk Admin)
+    const createdOrder = await db.orm.public.Order.create({
+      orderCode,
+      customerName: customerName.trim(),
+      npm: npm.trim(),
+      kelas: kelas.trim().toUpperCase(),
+      whatsapp: whatsapp.trim(),
+      deliveryMethod: `Region ${region.trim()}`,
+      notes: notes?.trim() ? notes.trim() : null,
+      totalAmount,
+      status: 'LUNAS',
+      paymentProof: paymentMethod?.trim() || 'QRIS GoPay Merchant',
     });
 
-    const midtransData = await midtransRes.json();
+    // Simpan rincian item & kurangi stok produk
+    for (const item of verifiedItems) {
+      await db.orm.public.OrderItem.create({
+        orderId: createdOrder.id,
+        productId: item.productId,
+        size: item.size,
+        quantity: item.quantity,
+        price: item.price,
+      });
 
-    if (!midtransRes.ok || !midtransData.token) {
-      console.error('Midtrans Snap error:', midtransData);
-      return NextResponse.json(
-        { error: 'Gagal membuat sesi pembayaran Midtrans.' },
-        { status: 502 }
-      );
+      const updatedStock = Math.max(0, item.currentStock - item.quantity);
+      await db.orm.public.Product.where({ id: item.productId }).update({
+        stock: updatedStock,
+      });
     }
 
-    // Simpan hanya snapToken (tidak pernah menyimpan nomor kartu/PIN/OTP)
-    await db.orm.public.Order.where({ id: order.id }).update({
-      snapToken: midtransData.token,
-    });
+    revalidatePath('/');
+    revalidatePath('/admin');
+    revalidatePath('/pesanan');
 
     return NextResponse.json({
-      token: midtransData.token,
-      redirectUrl: midtransData.redirect_url,
+      success: true,
+      orderCode,
+      totalAmount,
     });
   } catch (err) {
-    console.error('Create payment error:', err);
+    console.error('Create order error:', err);
     return NextResponse.json(
-      { error: 'Terjadi kesalahan pada server pembayaran.' },
+      { error: 'Terjadi kesalahan saat menyimpan pesanan.' },
       { status: 500 }
     );
   }
