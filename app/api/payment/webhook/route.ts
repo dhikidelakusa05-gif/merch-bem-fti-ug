@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { db } from '../../../../prisma/db';
+import { notifyAdminOrderPaid } from '../../../../lib/notifyAdminBot';
 
 function extractRupiahAmount(text: string): number | null {
   // Mencocokkan format seperti "Rp 20.000", "Rp20.000", atau "IDR 20,000"
@@ -51,6 +52,8 @@ export async function POST(req: NextRequest) {
     await db.orm.public.Order.where({ id: matchedOrder.id }).update({
       status: 'LUNAS',
     });
+
+    await notifyAdminOrderPaid(matchedOrder.id);
 
     revalidatePath('/admin');
     revalidatePath('/pesanan');
