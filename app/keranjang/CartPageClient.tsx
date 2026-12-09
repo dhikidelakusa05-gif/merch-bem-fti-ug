@@ -9,6 +9,13 @@ import { generateDynamicQrisDataUrl } from '../../lib/dynamicQris';
 const REGIONS = ['Depok', 'Karawaci', 'Kalimalang', 'Cengkareng'] as const;
 type Region = (typeof REGIONS)[number];
 
+const REGION_CODES: Record<Region, string> = {
+  Depok: 'DPK',
+  Karawaci: 'KRC',
+  Kalimalang: 'KLM',
+  Cengkareng: 'CGK',
+};
+
 type OrderedItemSnapshot = {
   productId: number;
   name: string;
@@ -34,6 +41,25 @@ function formatRupiah(angka: number) {
     currency: 'IDR',
     minimumFractionDigits: 0,
   }).format(angka);
+}
+
+function generateOrderCode(npm: string, region: Region): string {
+  const wibParts = new Intl.DateTimeFormat('en-GB', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    timeZone: 'Asia/Jakarta',
+  }).formatToParts(new Date());
+
+  const day = wibParts.find((p) => p.type === 'day')?.value ?? '01';
+  const month = wibParts.find((p) => p.type === 'month')?.value ?? '01';
+  const year = wibParts.find((p) => p.type === 'year')?.value ?? '2026';
+
+  const npmPrefix = npm.replace(/\D/g, '').slice(0, 3) || '000';
+  const regionCode = REGION_CODES[region] || 'DPK';
+  const uniqueSuffix = Math.floor(10 + Math.random() * 90);
+
+  return `${day}${month}${year}-${npmPrefix}${regionCode}-${uniqueSuffix}`;
 }
 
 export default function CartPageClient({ user }: { user: SessionUser }) {
@@ -127,6 +153,8 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
       return;
     }
 
+    const generatedOrderCode = generateOrderCode(npm.trim(), region);
+
     const orderedItemsSnapshot: OrderedItemSnapshot[] = items.map((item) => ({
       productId: item.productId,
       name: item.name,
@@ -141,6 +169,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          orderCode: generatedOrderCode,
           items,
           region,
           customerName: customerName.trim(),
@@ -160,8 +189,8 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
 
       clearCart();
       setCompletedOrder({
-        orderCode: data.orderCode,
-        totalAmount: data.totalAmount,
+        orderCode: data.orderCode || generatedOrderCode,
+        totalAmount: data.totalAmount ?? subtotal,
         customerName: customerName.trim(),
         npm: npm.trim(),
         kelas: kelas.trim().toUpperCase(),
@@ -178,7 +207,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
   };
 
   // =========================================================================
-  // GAMBAR 3: HANYA KODE PESANAN, TOTAL PEMBAYARAN & QRIS SAJA
+  // LAYAR 1: HANYA KODE PESANAN, TOTAL PEMBAYARAN & QRIS
   // =========================================================================
   if (completedOrder && postCheckoutStep === 'QRIS') {
     const qrImageSrc = dynamicQrUrl || '/images/qris-fti-legacy.jpeg';
@@ -226,7 +255,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
   }
 
   // =========================================================================
-  // GAMBAR 4: BUKTI PESANAN SETELAH PEMBAYARAN QRIS (TANPA STATUS ADMIN)
+  // LAYAR 2: BUKTI PESANAN SETELAH PEMBAYARAN QRIS
   // =========================================================================
   if (completedOrder && postCheckoutStep === 'RECEIPT') {
     return (
@@ -347,7 +376,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
               </div>
             </div>
 
-            {/* Detail Identitas Mahasiswa (2 Kolom Bersih) */}
+            {/* Detail Identitas Mahasiswa */}
             <div className="mt-4 grid grid-cols-1 gap-3 rounded-2xl border border-slate-100 bg-slate-50/70 p-4 text-xs sm:grid-cols-2">
               <div>
                 <p className="text-[10px] font-semibold text-slate-400 uppercase">
