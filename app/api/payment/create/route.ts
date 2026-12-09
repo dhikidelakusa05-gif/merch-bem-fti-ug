@@ -128,7 +128,7 @@ export async function POST(req: NextRequest) {
     const maxId = existingOrders.reduce((max, o) => (o.id > max ? o.id : max), 0);
     const orderCode = buildOrderCode(npm.trim(), region.trim(), maxId + 1);
 
-    // Simpan pesanan baru ke database (langsung masuk Admin)
+    // Simpan pesanan baru dengan status PENDING (menunggu transfer QRIS masuk)
     const createdOrder = await db.orm.public.Order.create({
       orderCode,
       customerName: customerName.trim(),
@@ -138,11 +138,11 @@ export async function POST(req: NextRequest) {
       deliveryMethod: `Region ${region.trim()}`,
       notes: notes?.trim() ? notes.trim() : null,
       totalAmount,
-      status: 'LUNAS',
+      status: 'PENDING',
       paymentProof: paymentMethod?.trim() || 'QRIS GoPay Merchant',
     });
 
-    // Simpan rincian item & kurangi stok produk
+    // Simpan rincian item & kurangi stok produk sementara
     for (const item of verifiedItems) {
       await db.orm.public.OrderItem.create({
         orderId: createdOrder.id,

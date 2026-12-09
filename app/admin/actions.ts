@@ -296,3 +296,81 @@ export async function markOrderAsRetur(
     return { error: 'Gagal memproses retur pesanan.' };
   }
 }
+
+// 9. Konfirmasi Dana Masuk (PENDING -> LUNAS)
+export async function confirmOrderPaid(
+  orderId: number
+): Promise<{ error?: string; success?: boolean }> {
+  const admin = await requireAdmin();
+  if (!admin) {
+    return { error: 'Sesi admin tidak valid.' };
+  }
+
+  if (!orderId) {
+    return { error: 'ID pesanan tidak valid.' };
+  }
+
+  try {
+    const order = await db.orm.public.Order.where({ id: orderId }).first();
+    if (!order || order.status !== 'PENDING') {
+      return { error: 'Pesanan tidak ditemukan atau sudah diproses.' };
+    }
+
+    await db.orm.public.Order.where({ id: orderId }).update({
+      status: 'LUNAS',
+    });
+
+    revalidatePath('/admin');
+    revalidatePath('/pesanan');
+    return { success: true };
+  } catch (err) {
+    console.error('Confirm order paid error:', err);
+    return { error: 'Gagal mengonfirmasi pembayaran.' };
+  }
+}
+
+// 10. Batalkan Pesanan Belum Dibayar & Kembalikan Stok
+export async function cancelPendingOrder(
+  orderId: number
+): Promise<{ error?: string; success?: boolean }> {
+  const admin = await requireAdmin();
+  if (!admin) {
+    return { error: 'Sesi admin tidak valid.' };
+  }
+
+  if (!orderId) {
+    return { error: 'ID pesanan tidak valid.' };
+  }
+
+  try {
+    const order = await db.orm.public.Order.where({ id: orderId }).first();
+    if (!order || order.status !== 'PENDING') {
+      return { error: 'Pesanan tidak ditemukan atau sudah diproses.' };
+    }
+
+    const orderItems = await db.orm.public.OrderItem.where({ orderId }).all();
+
+    for (const item of orderItems) {
+      const prod = await db.orm.public.Product.where({
+        id: item.productId,
+      }).first();
+      if (prod) {
+        await db.orm.public.Product.where({ id: prod.id }).update({
+          stock: prod.stock + item.quantity,
+        });
+      }
+    }
+
+    await db.orm.public.Order.where({ id: orderId }).update({
+      status: 'BATAL',
+    });
+
+    revalidatePath('/admin');
+    revalidatePath('/');
+    revalidatePath('/pesanan');
+    return { success: true };
+  } catch (err) {
+    console.error('Cancel pending order error:', err);
+    return { error: 'Gagal membatalkan pesanan.' };
+  }
+}

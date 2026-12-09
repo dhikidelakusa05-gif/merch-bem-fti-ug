@@ -111,30 +111,36 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
     };
   }, [completedOrder]);
 
-  // Otomatis pindah ke bukti pesanan setelah pembeli selesai scan QRIS
+  // Cek status pembayaran ke server setiap 3 detik.
+  // Layar QRIS bertahan sampai pembayaran benar-benar terkonfirmasi LUNAS.
   useEffect(() => {
     if (!completedOrder || postCheckoutStep !== 'QRIS') return;
 
-    let leftTabAt = 0;
+    let cancelled = false;
 
-    const autoTimer = window.setTimeout(() => {
-      setPostCheckoutStep('RECEIPT');
-    }, 15000);
-
-    const handleVisibilityChange = () => {
-      if (document.hidden) {
-        leftTabAt = Date.now();
-      } else if (leftTabAt > 0 && Date.now() - leftTabAt >= 2500) {
-        window.clearTimeout(autoTimer);
-        setPostCheckoutStep('RECEIPT');
+    const checkPaymentStatus = async () => {
+      try {
+        const res = await fetch(
+          `/api/payment/status?orderCode=${encodeURIComponent(
+            completedOrder.orderCode
+          )}`,
+          { cache: 'no-store' }
+        );
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled && data.status === 'LUNAS') {
+          setPostCheckoutStep('RECEIPT');
+        }
+      } catch {
+        // Abaikan gangguan jaringan sementara, cek ulang pada interval berikutnya
       }
     };
 
-    document.addEventListener('visibilitychange', handleVisibilityChange);
+    const intervalId = window.setInterval(checkPaymentStatus, 3000);
 
     return () => {
-      window.clearTimeout(autoTimer);
-      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      cancelled = true;
+      window.clearInterval(intervalId);
     };
   }, [completedOrder, postCheckoutStep]);
 
@@ -255,7 +261,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
   }
 
   // =========================================================================
-  // LAYAR 2: BUKTI PESANAN SETELAH PEMBAYARAN QRIS
+  // LAYAR 2: BUKTI PESANAN SETELAH PEMBAYARAN QRIS LUNAS
   // =========================================================================
   if (completedOrder && postCheckoutStep === 'RECEIPT') {
     return (
