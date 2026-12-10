@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { db } from '../../../../prisma/db';
+import { expireStalePendingOrders } from '../../../../lib/expirePendingOrders';
 
 export async function GET(req: NextRequest) {
+  await expireStalePendingOrders();
+
   const orderCode = String(req.nextUrl.searchParams.get('orderCode') || '').trim();
   if (!orderCode) {
     return NextResponse.json({ error: 'orderCode required' }, { status: 400 });
