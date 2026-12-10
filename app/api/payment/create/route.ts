@@ -5,6 +5,7 @@ import {
   expireStalePendingOrders,
   PAYMENT_TIMEOUT_MS,
 } from '../../../../lib/expirePendingOrders';
+import { generateLockedQrisDataUrl } from '../../../../lib/dynamicQris';
 
 type CheckoutItemPayload = {
   productId: number;
@@ -131,7 +132,13 @@ export async function POST(req: NextRequest) {
     const existingOrders = await db.orm.public.Order.all();
     const maxId = existingOrders.reduce((max, o) => (o.id > max ? o.id : max), 0);
     const orderCode = buildOrderCode(npm.trim(), region.trim(), maxId + 1);
-    const qrCodeUrl = '/images/qris-fti-legacy.jpeg';
+
+    let qrCodeUrl = '/images/qris-fti-legacy.jpeg';
+    try {
+      qrCodeUrl = await generateLockedQrisDataUrl(totalAmount);
+    } catch (qrErr) {
+      console.error('Dynamic QRIS fallback to static image:', qrErr);
+    }
 
     const createdOrder = await db.orm.public.Order.create({
       orderCode,
@@ -143,7 +150,7 @@ export async function POST(req: NextRequest) {
       notes: notes?.trim() ? notes.trim() : null,
       totalAmount,
       status: 'PENDING',
-      paymentProof: qrCodeUrl,
+      paymentProof: 'QRIS GoPay Merchant (Locked Nominal)',
     });
 
     for (const item of verifiedItems) {
