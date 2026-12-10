@@ -27,8 +27,6 @@ type OrderedItemSnapshot = {
 
 type CompletedOrderData = {
   orderCode: string;
-  subtotalAmount: number;
-  uniqueCode: number;
   totalAmount: number;
   expiresAt: string;
   qrCodeUrl: string;
@@ -100,11 +98,6 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
   >('QRIS');
   const [remainingSeconds, setRemainingSeconds] = useState<number>(600);
   const [qrDownloaded, setQrDownloaded] = useState(false);
-  const [copiedAmount, setCopiedAmount] = useState(false);
-
-  const [isClaiming, setIsClaiming] = useState(false);
-  const [hasClaimed, setHasClaimed] = useState(false);
-  const [claimError, setClaimError] = useState('');
 
   // Hitung mundur 10 menit akurat berdasarkan timestamp expiresAt
   useEffect(() => {
@@ -228,13 +221,8 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
       clearCart();
       setRemainingSeconds(600);
       setQrDownloaded(false);
-      setCopiedAmount(false);
-      setHasClaimed(false);
-      setClaimError('');
       setCompletedOrder({
         orderCode: data.orderCode || generatedOrderCode,
-        subtotalAmount: data.subtotalAmount ?? subtotal,
-        uniqueCode: data.uniqueCode ?? 0,
         totalAmount: data.totalAmount ?? subtotal,
         expiresAt: data.expiresAt || fallbackExpiresAt,
         qrCodeUrl: data.qrCodeUrl || '/images/qris-fti-legacy.jpeg',
@@ -254,7 +242,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
   };
 
   // =========================================================================
-  // LAYAR 1: KODE PESANAN, NOMINAL UNIK, QRIS GOPAY MERCHANT & KLAIM BAYAR
+  // LAYAR 1: KODE PESANAN, BATAS WAKTU 10 MENIT, QRIS & UNDUH QRIS
   // =========================================================================
   if (completedOrder && postCheckoutStep === 'QRIS') {
     const isUrgent = remainingSeconds <= 60;
@@ -279,42 +267,6 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
 
       setQrDownloaded(true);
       window.setTimeout(() => setQrDownloaded(false), 3000);
-    };
-
-    const handleCopyAmount = async () => {
-      try {
-        await navigator.clipboard.writeText(String(completedOrder.totalAmount));
-        setCopiedAmount(true);
-        window.setTimeout(() => setCopiedAmount(false), 2500);
-      } catch {
-        // Abaikan jika clipboard diblokir browser
-      }
-    };
-
-    const handleClaimPayment = async () => {
-      setClaimError('');
-      setIsClaiming(true);
-      try {
-        const res = await fetch('/api/payment/claim', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ orderCode: completedOrder.orderCode }),
-        });
-        const data = await res.json();
-        if (!res.ok) {
-          setClaimError(data.error || 'Gagal mengirim konfirmasi pembayaran.');
-          return;
-        }
-        if (data.status === 'LUNAS') {
-          setPostCheckoutStep('RECEIPT');
-          return;
-        }
-        setHasClaimed(true);
-      } catch {
-        setClaimError('Gagal menghubungi server. Coba tekan tombol lagi.');
-      } finally {
-        setIsClaiming(false);
-      }
     };
 
     return (
@@ -346,56 +298,29 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
             </span>
           </div>
 
-          {/* Kode Pesanan & Nominal Transfer Unik */}
-          <div className="mt-4 rounded-2xl border border-sky-100 bg-[#F3F9FD] p-4 text-left">
-            <div className="flex items-center justify-between border-b border-sky-100 pb-2.5">
-              <span className="text-[11px] text-slate-500">Kode Pesanan</span>
-              <span className="font-mono text-xs font-extrabold text-[#071E3D]">
+          {/* Kode Pesanan & Total Pembayaran Pas */}
+          <div className="mt-4 flex items-center justify-between rounded-2xl border border-sky-100 bg-[#F3F9FD] px-4 py-3 text-left">
+            <div>
+              <p className="text-[11px] text-slate-500">Kode Pesanan</p>
+              <p className="font-mono text-sm font-extrabold text-[#071E3D]">
                 #{completedOrder.orderCode}
-              </span>
+              </p>
             </div>
-
-            {completedOrder.uniqueCode > 0 && (
-              <div className="mt-2.5 space-y-1 text-xs">
-                <div className="flex justify-between text-slate-500">
-                  <span>Subtotal Produk</span>
-                  <span>{formatRupiah(completedOrder.subtotalAmount)}</span>
-                </div>
-                <div className="flex justify-between text-slate-500">
-                  <span>Kode Unik Verifikasi</span>
-                  <span className="font-mono font-bold text-[#0F4C81]">
-                    +{formatRupiah(completedOrder.uniqueCode)}
-                  </span>
-                </div>
-              </div>
-            )}
-
-            <div className="mt-3 flex items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-2.5">
-              <div>
-                <p className="text-[10px] font-bold text-emerald-800 uppercase">
-                  Transfer Tepat Hingga 3 Digit Terakhir
-                </p>
-                <p className="text-xl font-extrabold text-emerald-700">
-                  {formatRupiah(completedOrder.totalAmount)}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={handleCopyAmount}
-                className="rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-[11px] font-bold text-emerald-700 transition hover:bg-emerald-600 hover:text-white"
-              >
-                {copiedAmount ? '✓ Tersalin' : 'Salin Nominal'}
-              </button>
+            <div className="text-right">
+              <p className="text-[11px] text-slate-500">Total Pembayaran</p>
+              <p className="text-lg font-extrabold text-emerald-600">
+                {formatRupiah(completedOrder.totalAmount)}
+              </p>
             </div>
           </div>
 
-          {/* Poster QRIS & Tombol Unduh */}
+          {/* QRIS & Tombol Unduh */}
           <div className="mt-5 flex flex-col items-center rounded-2xl border border-sky-200 bg-linear-to-b from-sky-50/60 to-white p-6">
             <span className="mb-3 rounded-md bg-[#0B2D52] px-3 py-1 text-[10px] font-extrabold tracking-wider text-white uppercase">
               QRIS • FTI LEGACY
             </span>
 
-            <div className="w-64 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2 shadow-xs">
+            <div className="w-64 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xs">
               <img
                 src={completedOrder.qrCodeUrl}
                 alt="QRIS FTI LEGACY"
@@ -406,53 +331,35 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
             <button
               type="button"
               onClick={handleDownloadQris}
-              className="mt-3 inline-flex w-64 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-bold text-slate-700 shadow-2xs transition hover:bg-slate-50"
+              className={`mt-4 inline-flex w-64 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold shadow-xs transition ${
+                qrDownloaded
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-[#0B2D52] text-white hover:bg-[#0F4C81]'
+              }`}
             >
+              <svg
+                className="h-4 w-4 shrink-0"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2.2}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"
+                />
+              </svg>
               {qrDownloaded ? '✓ QRIS Tersimpan' : 'Unduh Gambar QRIS'}
             </button>
 
             <p className="mt-2.5 max-w-xs text-[11px] leading-relaxed text-slate-500">
               Scan menggunakan <strong>GoPay, BRImo, DANA, OVO, ShopeePay, BCA</strong>, atau m-banking apa saja sesuai nominal di atas.
             </p>
-          </div>
 
-          {/* Tombol Klaim Sudah Bayar -> Kirim Link 1-Klik ke WhatsApp Admin */}
-          <div className="mt-5">
-            {claimError && (
-              <div className="mb-3 rounded-xl bg-red-50 px-3.5 py-2 text-xs font-medium text-red-700">
-                {claimError}
-              </div>
-            )}
-
-            {hasClaimed ? (
-              <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-center">
-                <p className="text-xs font-extrabold text-emerald-800">
-                  ✓ Konfirmasi Pembayaran Terkirim ke Admin!
-                </p>
-                <p className="mt-1 text-[11px] leading-relaxed text-emerald-700">
-                  Sistem sedang menunggu verifikasi masuk. Jangan tutup halaman ini—layar akan otomatis beralih ke bukti <strong>LUNAS</strong> dalam beberapa detik.
-                </p>
-                <button
-                  type="button"
-                  disabled={isClaiming}
-                  onClick={handleClaimPayment}
-                  className="mt-2.5 text-[11px] font-bold text-[#0F4C81] underline hover:text-[#071E3D]"
-                >
-                  {isClaiming ? 'Mengirim ulang...' : 'Kirim ulang notifikasi konfirmasi'}
-                </button>
-              </div>
-            ) : (
-              <button
-                type="button"
-                disabled={isClaiming}
-                onClick={handleClaimPayment}
-                className="w-full rounded-2xl bg-emerald-600 py-3.5 text-sm font-extrabold text-white shadow-sm transition hover:bg-emerald-700 disabled:opacity-50"
-              >
-                {isClaiming
-                  ? 'Mengirim Konfirmasi ke Admin...'
-                  : '✓ Saya Sudah Bayar'}
-              </button>
-            )}
+            <p className="mt-1.5 text-[11px] font-medium text-sky-700">
+              Halaman ini otomatis beralih setelah pembayaran terverifikasi.
+            </p>
           </div>
         </div>
       </main>

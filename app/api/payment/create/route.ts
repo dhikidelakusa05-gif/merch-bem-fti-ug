@@ -39,14 +39,6 @@ function buildOrderCode(npm: string, region: string, nextSequence: number): stri
   return `${day}${month}${year}-${npmPrefix}${regionCode}-${nextSequence}`;
 }
 
-function generateUniqueCode(usedCodes: Set<number>): number {
-  for (let i = 0; i < 50; i++) {
-    const candidate = Math.floor(101 + Math.random() * 899);
-    if (!usedCodes.has(candidate)) return candidate;
-  }
-  return Math.floor(101 + Math.random() * 899);
-}
-
 export async function POST(req: NextRequest) {
   try {
     await expireStalePendingOrders();
@@ -100,7 +92,7 @@ export async function POST(req: NextRequest) {
       isPreOrder: boolean;
     }[] = [];
 
-    let subtotalAmount = 0;
+    let totalAmount = 0;
 
     for (const rawItem of items) {
       const qty = Math.max(1, Math.floor(Number(rawItem.quantity) || 1));
@@ -124,7 +116,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      subtotalAmount += product.price * qty;
+      totalAmount += product.price * qty;
       verifiedItems.push({
         productId: product.id,
         name: product.name,
@@ -139,14 +131,6 @@ export async function POST(req: NextRequest) {
     const existingOrders = await db.orm.public.Order.all();
     const maxId = existingOrders.reduce((max, o) => (o.id > max ? o.id : max), 0);
     const orderCode = buildOrderCode(npm.trim(), region.trim(), maxId + 1);
-
-    const usedPendingCodes = new Set(
-      existingOrders
-        .filter((o) => o.status === 'PENDING')
-        .map((o) => o.totalAmount % 1000)
-    );
-    const uniqueCode = generateUniqueCode(usedPendingCodes);
-    const totalAmount = subtotalAmount + uniqueCode;
     const qrCodeUrl = '/images/qris-fti-legacy.jpeg';
 
     const createdOrder = await db.orm.public.Order.create({
@@ -188,8 +172,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       success: true,
       orderCode,
-      subtotalAmount,
-      uniqueCode,
       totalAmount,
       expiresAt,
       qrCodeUrl,
