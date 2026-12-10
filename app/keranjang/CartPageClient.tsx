@@ -278,7 +278,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
             Scan QRIS untuk Membayar
           </h1>
 
-          {/* Banner Countdown 10 Menit */}
+{/* Banner Countdown 10 Menit */}
           <div
             className={`mt-4 flex items-center justify-between rounded-2xl border px-4 py-3 ${
               isUrgent
@@ -286,14 +286,9 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
                 : 'border-amber-200 bg-amber-50 text-amber-800'
             }`}
           >
-            <div className="text-left">
-              <p className="text-[11px] font-bold uppercase tracking-wide">
-                Selesaikan Pembayaran Dalam
-              </p>
-              <p className="text-[11px] opacity-85">
-                Stok dikunci sementara selama 10 menit
-              </p>
-            </div>
+            <p className="text-left text-[11px] font-bold uppercase tracking-wide">
+              Selesaikan Pembayaran Dalam
+            </p>
             <span
               className={`rounded-xl px-3 py-1.5 font-mono text-base font-extrabold ${
                 isUrgent
