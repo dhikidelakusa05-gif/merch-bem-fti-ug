@@ -16,6 +16,8 @@ const REGION_CODES: Record<Region, string> = {
   Cengkareng: 'CGK',
 };
 
+const TEN_MINUTES_MS = 10 * 60 * 1000;
+
 type OrderedItemSnapshot = {
   productId: number;
   name: string;
@@ -27,6 +29,7 @@ type OrderedItemSnapshot = {
 type CompletedOrderData = {
   orderCode: string;
   totalAmount: number;
+  expiresAt: string;
   customerName: string;
   npm: string;
   kelas: string;
@@ -41,6 +44,13 @@ function formatRupiah(angka: number) {
     currency: 'IDR',
     minimumFractionDigits: 0,
   }).format(angka);
+}
+
+function formatCountdown(totalSeconds: number): string {
+  const safe = Math.max(0, totalSeconds);
+  const minutes = Math.floor(safe / 60);
+  const seconds = safe % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(seconds).padStart(2, '0')}`;
 }
 
 function generateOrderCode(npm: string, region: Region): string {
@@ -83,9 +93,10 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
 
   const [completedOrder, setCompletedOrder] =
     useState<CompletedOrderData | null>(null);
-  const [postCheckoutStep, setPostCheckoutStep] = useState<'QRIS' | 'RECEIPT'>(
-    'QRIS'
-  );
+  const [postCheckoutStep, setPostCheckoutStep] = useState<
+    'QRIS' | 'RECEIPT' | 'EXPIRED'
+  >('QRIS');
+  const [remainingSeconds, setRemainingSeconds] = useState<number>(600);
   const [dynamicQrUrl, setDynamicQrUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -111,8 +122,38 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
     };
   }, [completedOrder]);
 
-  // Cek status pembayaran ke server setiap 3 detik.
-  // Layar QRIS bertahan sampai pembayaran benar-benar terkonfirmasi LUNAS.
+  // Hitung mundur 10 menit akurat berdasarkan timestamp expiresAt
+  useEffect(() => {
+    if (!completedOrder || postCheckoutStep !== 'QRIS') return;
+
+    const expiryMs = new Date(completedOrder.expiresAt).getTime();
+
+    const updateTimer = () => {
+      const diffSec = Math.ceil((expiryMs - Date.now()) / 1000);
+      if (diffSec <= 0) {
+        setRemainingSeconds(0);
+        setPostCheckoutStep('EXPIRED');
+        // Panggil status endpoint sekali agar server langsung membatalkan & melepas stok
+        fetch(
+          `/api/payment/status?orderCode=${encodeURIComponent(
+            completedOrder.orderCode
+          )}`,
+          { cache: 'no-store' }
+        ).catch(() => {});
+      } else {
+        setRemainingSeconds(diffSec);
+      }
+    };
+
+    updateTimer();
+    const timerId = window.setInterval(updateTimer, 1000);
+
+    return () => {
+      window.clearInterval(timerId);
+    };
+  }, [completedOrder, postCheckoutStep]);
+
+  // Cek status pembayaran ke server setiap 3 detik sampai LUNAS atau BATAL
   useEffect(() => {
     if (!completedOrder || postCheckoutStep !== 'QRIS') return;
 
@@ -128,8 +169,13 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
         );
         if (!res.ok) return;
         const data = await res.json();
-        if (!cancelled && data.status === 'LUNAS') {
+        if (cancelled) return;
+
+        if (data.status === 'LUNAS') {
           setPostCheckoutStep('RECEIPT');
+        } else if (data.status === 'BATAL') {
+          setRemainingSeconds(0);
+          setPostCheckoutStep('EXPIRED');
         }
       } catch {
         // Abaikan gangguan jaringan sementara, cek ulang pada interval berikutnya
@@ -193,10 +239,16 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
         return;
       }
 
+      const fallbackExpiresAt = new Date(
+        Date.now() + TEN_MINUTES_MS
+      ).toISOString();
+
       clearCart();
+      setRemainingSeconds(600);
       setCompletedOrder({
         orderCode: data.orderCode || generatedOrderCode,
         totalAmount: data.totalAmount ?? subtotal,
+        expiresAt: data.expiresAt || fallbackExpiresAt,
         customerName: customerName.trim(),
         npm: npm.trim(),
         kelas: kelas.trim().toUpperCase(),
@@ -213,10 +265,11 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
   };
 
   // =========================================================================
-  // LAYAR 1: HANYA KODE PESANAN, TOTAL PEMBAYARAN & QRIS
+  // LAYAR 1: KODE PESANAN, BATAS WAKTU 10 MENIT & QRIS
   // =========================================================================
   if (completedOrder && postCheckoutStep === 'QRIS') {
     const qrImageSrc = dynamicQrUrl || '/images/qris-fti-legacy.jpeg';
+    const isUrgent = remainingSeconds <= 60;
 
     return (
       <main className="mx-auto max-w-xl px-4 py-10 sm:px-6">
@@ -225,8 +278,35 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
             Scan QRIS untuk Membayar
           </h1>
 
+          {/* Banner Countdown 10 Menit */}
+          <div
+            className={`mt-4 flex items-center justify-between rounded-2xl border px-4 py-3 ${
+              isUrgent
+                ? 'border-red-200 bg-red-50 text-red-700'
+                : 'border-amber-200 bg-amber-50 text-amber-800'
+            }`}
+          >
+            <div className="text-left">
+              <p className="text-[11px] font-bold uppercase tracking-wide">
+                Selesaikan Pembayaran Dalam
+              </p>
+              <p className="text-[11px] opacity-85">
+                Stok dikunci sementara selama 10 menit
+              </p>
+            </div>
+            <span
+              className={`rounded-xl px-3 py-1.5 font-mono text-base font-extrabold ${
+                isUrgent
+                  ? 'bg-red-600 text-white'
+                  : 'bg-amber-500 text-white'
+              }`}
+            >
+              {formatCountdown(remainingSeconds)}
+            </span>
+          </div>
+
           {/* Kode Pesanan & Total Pembayaran */}
-          <div className="mt-5 flex items-center justify-between rounded-2xl border border-sky-100 bg-[#F3F9FD] px-4 py-3 text-left">
+          <div className="mt-4 flex items-center justify-between rounded-2xl border border-sky-100 bg-[#F3F9FD] px-4 py-3 text-left">
             <div>
               <p className="text-[11px] text-slate-500">Kode Pesanan</p>
               <p className="font-mono text-sm font-extrabold text-[#071E3D]">
@@ -254,6 +334,53 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
                 className="h-auto w-full rounded-xl object-contain"
               />
             </div>
+
+            <p className="mt-3 text-[11px] text-slate-500">
+              Halaman ini otomatis beralih setelah pembayaran QRIS terverifikasi.
+            </p>
+          </div>
+        </div>
+      </main>
+    );
+  }
+
+  // =========================================================================
+  // LAYAR KEDALUWARSA: WAKTU 10 MENIT HABIS
+  // =========================================================================
+  if (completedOrder && postCheckoutStep === 'EXPIRED') {
+    return (
+      <main className="mx-auto max-w-xl px-4 py-10 sm:px-6">
+        <div className="rounded-3xl border border-red-100 bg-white p-6 text-center shadow-sm sm:p-8">
+          <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-red-100 text-xl font-extrabold text-red-600">
+            !
+          </div>
+
+          <h1 className="mt-3 text-2xl font-extrabold tracking-tight text-[#071E3D]">
+            Waktu Pembayaran Habis
+          </h1>
+
+          <p className="mx-auto mt-2 max-w-md text-xs leading-relaxed text-slate-600">
+            Batas waktu <strong>10 menit</strong> untuk pesanan{' '}
+            <span className="font-mono font-bold text-[#071E3D]">
+              #{completedOrder.orderCode}
+            </span>{' '}
+            telah berakhir. Pesanan otomatis dibatalkan dan stok produk telah
+            dikembalikan ke katalog.
+          </p>
+
+          <div className="mt-6 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <Link
+              href="/#katalog"
+              className="rounded-xl bg-linear-to-r from-[#0B2D52] via-[#0F4C81] to-sky-600 py-3 text-center text-xs font-extrabold text-white shadow-xs transition hover:from-sky-500 hover:to-cyan-500 hover:text-slate-950"
+            >
+              Pesan Ulang di Katalog
+            </Link>
+            <Link
+              href="/pesanan"
+              className="rounded-xl border border-slate-200 bg-white py-3 text-center text-xs font-bold text-slate-700 transition hover:bg-slate-50"
+            >
+              Lihat Riwayat Pesanan
+            </Link>
           </div>
         </div>
       </main>

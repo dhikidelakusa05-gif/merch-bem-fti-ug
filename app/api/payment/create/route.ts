@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { db } from '../../../../prisma/db';
+import {
+  expireStalePendingOrders,
+  PAYMENT_TIMEOUT_MS,
+} from '../../../../lib/expirePendingOrders';
 
 type CheckoutItemPayload = {
   productId: number;
@@ -37,6 +41,9 @@ function buildOrderCode(npm: string, region: string, nextSequence: number): stri
 
 export async function POST(req: NextRequest) {
   try {
+    // Bebaskan stok dari pesanan PENDING yang sudah lewat 10 menit
+    await expireStalePendingOrders();
+
     const body = await req.json();
     const {
       items,
@@ -128,7 +135,7 @@ export async function POST(req: NextRequest) {
     const maxId = existingOrders.reduce((max, o) => (o.id > max ? o.id : max), 0);
     const orderCode = buildOrderCode(npm.trim(), region.trim(), maxId + 1);
 
-    // Simpan pesanan baru dengan status PENDING (menunggu transfer QRIS masuk)
+    // Simpan pesanan baru dengan status PENDING (batas bayar 10 menit)
     const createdOrder = await db.orm.public.Order.create({
       orderCode,
       customerName: customerName.trim(),
@@ -142,7 +149,7 @@ export async function POST(req: NextRequest) {
       paymentProof: paymentMethod?.trim() || 'QRIS GoPay Merchant',
     });
 
-    // Simpan rincian item & kurangi stok produk sementara
+    // Simpan rincian item & tahan stok sementara selama 10 menit
     for (const item of verifiedItems) {
       await db.orm.public.OrderItem.create({
         orderId: createdOrder.id,
@@ -158,6 +165,10 @@ export async function POST(req: NextRequest) {
       });
     }
 
+    const expiresAt = new Date(
+      createdOrder.createdAt.getTime() + PAYMENT_TIMEOUT_MS
+    ).toISOString();
+
     revalidatePath('/');
     revalidatePath('/admin');
     revalidatePath('/pesanan');
@@ -166,6 +177,7 @@ export async function POST(req: NextRequest) {
       success: true,
       orderCode,
       totalAmount,
+      expiresAt,
     });
   } catch (err) {
     console.error('Create order error:', err);
