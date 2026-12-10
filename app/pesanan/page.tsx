@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { verifySession } from '../../lib/session';
+import { expireStalePendingOrders } from '../../lib/expirePendingOrders';
 import { db } from '../../prisma/db';
 import Navbar from '../components/Navbar';
 import { SessionUser } from '../components/NavbarClient';
@@ -26,8 +27,15 @@ async function PesananContent() {
     redirect('/login?reason=pesanan');
   }
 
+  // Lepas stok otomatis jika ada transaksi QRIS yang melewati batas 10 menit
+  await expireStalePendingOrders();
+
   const rawOrders = await db.orm.public.Order.where({ npm: user.npm }).all();
-  const orders = [...rawOrders].sort((a, b) => b.id - a.id);
+
+  // Hanya tampilkan pesanan yang sudah dibayar (LUNAS)
+  const orders = rawOrders
+    .filter((o) => o.status === 'LUNAS')
+    .sort((a, b) => b.id - a.id);
 
   const allProducts = await db.orm.public.Product.all();
   const productMap = new Map(allProducts.map((p) => [p.id, p.name]));
@@ -82,54 +90,60 @@ async function PesananContent() {
         </div>
       ) : (
         <div className="space-y-4">
-          {enrichedOrders.map((order) => (
-            <div
-              key={order.id}
-              className="rounded-2xl border border-sky-100 bg-white p-5 shadow-xs sm:p-6"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono text-sm font-extrabold text-[#071E3D]">
-                    #{order.orderCode}
-                  </span>
-                  <span className="rounded-lg bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-[#0F4C81]">
-                    Region {order.deliveryMethod}
+          {enrichedOrders.map((order) => {
+            const regionLabel = order.deliveryMethod.startsWith('Region ')
+              ? order.deliveryMethod
+              : `Region ${order.deliveryMethod}`;
+
+            return (
+              <div
+                key={order.id}
+                className="rounded-2xl border border-sky-100 bg-white p-5 shadow-xs sm:p-6"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-sm font-extrabold text-[#071E3D]">
+                      #{order.orderCode}
+                    </span>
+                    <span className="rounded-lg bg-sky-50 px-2.5 py-1 text-[11px] font-bold text-[#0F4C81]">
+                      {regionLabel}
+                    </span>
+                  </div>
+
+                  <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-extrabold text-emerald-800">
+                    LUNAS
                   </span>
                 </div>
 
-                <span className="rounded-full bg-emerald-100 px-3 py-1 text-[11px] font-extrabold text-emerald-800">
-                  LUNAS
-                </span>
-              </div>
+                {order.items.length > 0 && (
+                  <div className="mt-4 space-y-1.5 border-y border-sky-50 py-3 text-xs text-slate-600">
+                    {order.items.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between"
+                      >
+                        <span>
+                          {item.productName} ({item.size}) × {item.quantity}
+                        </span>
+                        <span className="font-bold text-[#071E3D]">
+                          {formatRupiah(item.price * item.quantity)}
+                        </span>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
-              {order.items.length > 0 && (
-                <div className="mt-4 space-y-1.5 border-y border-sky-50 py-3 text-xs text-slate-600">
-                  {order.items.map((item) => (
-                    <div
-                      key={item.id}
-                      className="flex items-center justify-between"
-                    >
-                      <span>
-                        {item.productName} ({item.size}) × {item.quantity}
-                      </span>
-                      <span className="font-bold text-[#071E3D]">
-                        {formatRupiah(item.price * item.quantity)}
-                      </span>
-                    </div>
-                  ))}
+                <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs text-slate-500">
+                    Pemesan: {order.customerName} ({order.npm})
+                  </p>
+                  <p className="text-sm font-extrabold text-[#071E3D]">
+                    Total: {formatRupiah(order.totalAmount)}
+                  </p>
                 </div>
-              )}
-
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
-                <p className="text-xs text-slate-500">
-                  Pemesan: {order.customerName} ({order.npm})
-                </p>
-                <p className="text-sm font-extrabold text-[#071E3D]">
-                  Total: {formatRupiah(order.totalAmount)}
-                </p>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
     </main>
