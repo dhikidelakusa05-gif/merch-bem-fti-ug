@@ -5,7 +5,6 @@ import {
   expireStalePendingOrders,
   PAYMENT_TIMEOUT_MS,
 } from '../../../../lib/expirePendingOrders';
-import { generateLockedQrisDataUrl } from '../../../../lib/dynamicQris';
 
 type CheckoutItemPayload = {
   productId: number;
@@ -83,6 +82,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    const serverKey = process.env.MIDTRANS_SERVER_KEY;
+    if (!serverKey) {
+      return NextResponse.json(
+        { error: 'MIDTRANS_SERVER_KEY belum diatur di Vercel.' },
+        { status: 500 }
+      );
+    }
+
     const verifiedItems: {
       productId: number;
       name: string;
@@ -133,11 +140,59 @@ export async function POST(req: NextRequest) {
     const maxId = existingOrders.reduce((max, o) => (o.id > max ? o.id : max), 0);
     const orderCode = buildOrderCode(npm.trim(), region.trim(), maxId + 1);
 
-    let qrCodeUrl = '/images/qris-fti-legacy.jpeg';
-    try {
-      qrCodeUrl = await generateLockedQrisDataUrl(totalAmount);
-    } catch (qrErr) {
-      console.error('Dynamic QRIS fallback to static image:', qrErr);
+    const isProduction = process.env.MIDTRANS_IS_PRODUCTION === 'true';
+    const midtransBaseUrl = isProduction
+      ? 'https://api.midtrans.com'
+      : 'https://api.sandbox.midtrans.com';
+    const authHeader = `Basic ${Buffer.from(`${serverKey}:`).toString('base64')}`;
+
+    const chargeRes = await fetch(`${midtransBaseUrl}/v2/charge`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: authHeader,
+      },
+      body: JSON.stringify({
+        payment_type: 'qris',
+        transaction_details: {
+          order_id: orderCode,
+          gross_amount: totalAmount,
+        },
+        customer_details: {
+          first_name: customerName.trim(),
+          phone: whatsapp.trim(),
+        },
+        item_details: verifiedItems.map((item) => ({
+          id: String(item.productId),
+          price: item.price,
+          quantity: item.quantity,
+          name: `${item.name} (${item.size})`.slice(0, 50),
+        })),
+        custom_expiry: {
+          expiry_duration: 10,
+          unit: 'minute',
+        },
+      }),
+    });
+
+    const chargeData = await chargeRes.json();
+    const qrAction = Array.isArray(chargeData.actions)
+      ? chargeData.actions.find(
+          (a: { name?: string; url?: string }) => a.name === 'generate-qr-code'
+        )
+      : null;
+
+    if (!chargeRes.ok || !qrAction?.url) {
+      console.error('Midtrans QRIS charge failed:', chargeData);
+      return NextResponse.json(
+        {
+          error:
+            chargeData.status_message ||
+            'Channel QRIS Midtrans Production masih menunggu aktivasi (1-3 hari kerja).',
+        },
+        { status: 502 }
+      );
     }
 
     const createdOrder = await db.orm.public.Order.create({
@@ -150,7 +205,7 @@ export async function POST(req: NextRequest) {
       notes: notes?.trim() ? notes.trim() : null,
       totalAmount,
       status: 'PENDING',
-      paymentProof: 'QRIS GoPay Merchant (Locked Nominal)',
+      paymentProof: qrAction.url,
     });
 
     for (const item of verifiedItems) {
@@ -181,7 +236,7 @@ export async function POST(req: NextRequest) {
       orderCode,
       totalAmount,
       expiresAt,
-      qrCodeUrl,
+      qrCodeUrl: qrAction.url,
     });
   } catch (err) {
     console.error('Create order error:', err);
