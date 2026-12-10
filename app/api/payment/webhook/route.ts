@@ -1,72 +1,97 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { revalidatePath } from 'next/cache';
 import { db } from '../../../../prisma/db';
 import { notifyAdminOrderPaid } from '../../../../lib/notifyAdminBot';
 
-function extractRupiahAmount(text: string): number | null {
-  // Mencocokkan format seperti "Rp 20.000", "Rp20.000", atau "IDR 20,000"
-  const match = text.match(/(?:rp|idr)\.?\s*([\d.,]+)/i);
-  if (!match) return null;
-  const digitsOnly = match[1].replace(/[^\d]/g, '');
-  const parsed = Number(digitsOnly);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
-}
-
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const secret = String(body.secret ?? '');
-    const expectedSecret = process.env.QRIS_WEBHOOK_SECRET || 'fti-legacy-qris-2026';
+    const orderId = String(body.order_id ?? '').trim();
+    const statusCode = String(body.status_code ?? '').trim();
+    const grossAmount = String(body.gross_amount ?? '').trim();
+    const signatureKey = String(body.signature_key ?? '').trim();
+    const transactionStatus = String(body.transaction_status ?? '').trim();
+    const fraudStatus = String(body.fraud_status ?? '').trim();
 
-    if (secret !== expectedSecret) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const rawText = String(body.text ?? body.message ?? '');
-    const explicitAmount = Number(body.amount);
-    const detectedAmount =
-      Number.isFinite(explicitAmount) && explicitAmount > 0
-        ? explicitAmount
-        : extractRupiahAmount(rawText);
-
-    if (!detectedAmount) {
+    if (!orderId || !statusCode || !grossAmount || !signatureKey) {
       return NextResponse.json(
-        { error: 'Nominal pembayaran tidak terbaca.' },
+        { error: 'Payload notifikasi Midtrans tidak lengkap.' },
         { status: 400 }
       );
     }
 
-    // Cari pesanan PENDING terbaru dengan nominal yang sama persis
-    const allOrders = await db.orm.public.Order.all();
-    const matchedOrder = allOrders
-      .filter((o) => o.status === 'PENDING' && o.totalAmount === detectedAmount)
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+    const serverKey = process.env.MIDTRANS_SERVER_KEY || '';
+    const expectedSignature = crypto
+      .createHash('sha512')
+      .update(`${orderId}${statusCode}${grossAmount}${serverKey}`)
+      .digest('hex');
 
-    if (!matchedOrder) {
+    if (signatureKey !== expectedSignature) {
       return NextResponse.json(
-        { error: 'Tidak ada pesanan PENDING dengan nominal tersebut.' },
+        { error: 'Signature Midtrans tidak valid.' },
+        { status: 401 }
+      );
+    }
+
+    const order = await db.orm.public.Order.where({
+      orderCode: orderId,
+    }).first();
+
+    if (!order) {
+      return NextResponse.json(
+        { error: 'Pesanan tidak ditemukan.' },
         { status: 404 }
       );
     }
 
-    await db.orm.public.Order.where({ id: matchedOrder.id }).update({
-      status: 'LUNAS',
-    });
+    const isPaid =
+      transactionStatus === 'settlement' ||
+      (transactionStatus === 'capture' && fraudStatus !== 'challenge');
 
-    await notifyAdminOrderPaid(matchedOrder.id);
+    const isCancelledOrExpired =
+      transactionStatus === 'expire' ||
+      transactionStatus === 'cancel' ||
+      transactionStatus === 'deny';
 
-    revalidatePath('/admin');
-    revalidatePath('/pesanan');
+    if (isPaid && order.status === 'PENDING') {
+      await db.orm.public.Order.where({ id: order.id }).update({
+        status: 'LUNAS',
+      });
 
-    return NextResponse.json({
-      success: true,
-      orderCode: matchedOrder.orderCode,
-      status: 'LUNAS',
-    });
+      await notifyAdminOrderPaid(order.id);
+      revalidatePath('/admin');
+      revalidatePath('/pesanan');
+    } else if (isCancelledOrExpired && order.status === 'PENDING') {
+      const orderItems = await db.orm.public.OrderItem.where({
+        orderId: order.id,
+      }).all();
+
+      for (const item of orderItems) {
+        const prod = await db.orm.public.Product.where({
+          id: item.productId,
+        }).first();
+        if (prod) {
+          await db.orm.public.Product.where({ id: prod.id }).update({
+            stock: prod.stock + item.quantity,
+          });
+        }
+      }
+
+      await db.orm.public.Order.where({ id: order.id }).update({
+        status: 'BATAL',
+      });
+
+      revalidatePath('/');
+      revalidatePath('/admin');
+      revalidatePath('/pesanan');
+    }
+
+    return NextResponse.json({ success: true });
   } catch (err) {
-    console.error('QRIS webhook error:', err);
+    console.error('Midtrans webhook error:', err);
     return NextResponse.json(
-      { error: 'Gagal memproses notifikasi pembayaran.' },
+      { error: 'Gagal memproses notifikasi Midtrans.' },
       { status: 500 }
     );
   }

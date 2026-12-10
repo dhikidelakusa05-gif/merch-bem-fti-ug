@@ -41,7 +41,6 @@ function buildOrderCode(npm: string, region: string, nextSequence: number): stri
 
 export async function POST(req: NextRequest) {
   try {
-    // Bebaskan stok dari pesanan PENDING yang sudah lewat 10 menit
     await expireStalePendingOrders();
 
     const body = await req.json();
@@ -53,7 +52,6 @@ export async function POST(req: NextRequest) {
       kelas,
       whatsapp,
       notes,
-      paymentMethod,
     } = body as {
       items?: CheckoutItemPayload[];
       region?: string;
@@ -62,7 +60,6 @@ export async function POST(req: NextRequest) {
       kelas?: string;
       whatsapp?: string;
       notes?: string;
-      paymentMethod?: string;
     };
 
     if (!Array.isArray(items) || items.length === 0) {
@@ -85,9 +82,17 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Validasi produk & stok di database
+    const serverKey = process.env.MIDTRANS_SERVER_KEY;
+    if (!serverKey) {
+      return NextResponse.json(
+        { error: 'MIDTRANS_SERVER_KEY belum diatur di server.' },
+        { status: 500 }
+      );
+    }
+
     const verifiedItems: {
       productId: number;
+      name: string;
       size: string;
       quantity: number;
       price: number;
@@ -122,6 +127,7 @@ export async function POST(req: NextRequest) {
       totalAmount += product.price * qty;
       verifiedItems.push({
         productId: product.id,
+        name: product.name,
         size: (rawItem.size || 'Standar').trim(),
         quantity: qty,
         price: product.price,
@@ -130,12 +136,66 @@ export async function POST(req: NextRequest) {
       });
     }
 
-    // Buat kode pesanan unik berurutan (format: DDMMYYYY-504DPK-12)
     const existingOrders = await db.orm.public.Order.all();
     const maxId = existingOrders.reduce((max, o) => (o.id > max ? o.id : max), 0);
     const orderCode = buildOrderCode(npm.trim(), region.trim(), maxId + 1);
 
-    // Simpan pesanan baru dengan status PENDING (batas bayar 10 menit)
+    // Minta QRIS dinamis resmi ke Midtrans Core API (berlaku 10 menit)
+    const isProduction = process.env.MIDTRANS_IS_PRODUCTION === 'true';
+    const midtransBaseUrl = isProduction
+      ? 'https://api.midtrans.com'
+      : 'https://api.sandbox.midtrans.com';
+    const authHeader = `Basic ${Buffer.from(`${serverKey}:`).toString('base64')}`;
+
+    const chargeRes = await fetch(`${midtransBaseUrl}/v2/charge`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/json',
+        'Content-Type': 'application/json',
+        Authorization: authHeader,
+      },
+      body: JSON.stringify({
+        payment_type: 'qris',
+        transaction_details: {
+          order_id: orderCode,
+          gross_amount: totalAmount,
+        },
+        customer_details: {
+          first_name: customerName.trim(),
+          phone: whatsapp.trim(),
+        },
+        item_details: verifiedItems.map((item) => ({
+          id: String(item.productId),
+          price: item.price,
+          quantity: item.quantity,
+          name: `${item.name} (${item.size})`.slice(0, 50),
+        })),
+        custom_expiry: {
+          expiry_duration: 10,
+          unit: 'minute',
+        },
+      }),
+    });
+
+    const chargeData = await chargeRes.json();
+    const qrAction = Array.isArray(chargeData.actions)
+      ? chargeData.actions.find(
+          (a: { name?: string; url?: string }) => a.name === 'generate-qr-code'
+        )
+      : null;
+
+    if (!chargeRes.ok || !qrAction?.url) {
+      console.error('Midtrans QRIS charge failed:', chargeData);
+      return NextResponse.json(
+        {
+          error:
+            chargeData.status_message ||
+            'Gagal membuat QRIS Midtrans. Pastikan channel QRIS aktif di dashboard Midtrans.',
+        },
+        { status: 502 }
+      );
+    }
+
     const createdOrder = await db.orm.public.Order.create({
       orderCode,
       customerName: customerName.trim(),
@@ -146,10 +206,9 @@ export async function POST(req: NextRequest) {
       notes: notes?.trim() ? notes.trim() : null,
       totalAmount,
       status: 'PENDING',
-      paymentProof: paymentMethod?.trim() || 'QRIS GoPay Merchant',
+      paymentProof: qrAction.url,
     });
 
-    // Simpan rincian item & tahan stok sementara selama 10 menit
     for (const item of verifiedItems) {
       await db.orm.public.OrderItem.create({
         orderId: createdOrder.id,
@@ -178,6 +237,7 @@ export async function POST(req: NextRequest) {
       orderCode,
       totalAmount,
       expiresAt,
+      qrCodeUrl: qrAction.url,
     });
   } catch (err) {
     console.error('Create order error:', err);

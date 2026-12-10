@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useCart } from '../context/CartContext';
 import { SessionUser } from '../components/NavbarClient';
-import { generateDynamicQrisDataUrl } from '../../lib/dynamicQris';
 
 const REGIONS = ['Depok', 'Karawaci', 'Kalimalang', 'Cengkareng'] as const;
 type Region = (typeof REGIONS)[number];
@@ -30,6 +29,7 @@ type CompletedOrderData = {
   orderCode: string;
   totalAmount: number;
   expiresAt: string;
+  qrCodeUrl: string;
   customerName: string;
   npm: string;
   kelas: string;
@@ -97,30 +97,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
     'QRIS' | 'RECEIPT' | 'EXPIRED'
   >('QRIS');
   const [remainingSeconds, setRemainingSeconds] = useState<number>(600);
-  const [dynamicQrUrl, setDynamicQrUrl] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    if (!completedOrder) {
-      setDynamicQrUrl(null);
-      return;
-    }
-
-    generateDynamicQrisDataUrl(
-      '/images/qris-fti-legacy.jpeg',
-      completedOrder.totalAmount
-    )
-      .then((url) => {
-        if (active) setDynamicQrUrl(url);
-      })
-      .catch(() => {
-        if (active) setDynamicQrUrl(null);
-      });
-
-    return () => {
-      active = false;
-    };
-  }, [completedOrder]);
+  const [qrDownloaded, setQrDownloaded] = useState(false);
 
   // Hitung mundur 10 menit akurat berdasarkan timestamp expiresAt
   useEffect(() => {
@@ -133,7 +110,6 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
       if (diffSec <= 0) {
         setRemainingSeconds(0);
         setPostCheckoutStep('EXPIRED');
-        // Panggil status endpoint sekali agar server langsung membatalkan & melepas stok
         fetch(
           `/api/payment/status?orderCode=${encodeURIComponent(
             completedOrder.orderCode
@@ -153,7 +129,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
     };
   }, [completedOrder, postCheckoutStep]);
 
-  // Cek status pembayaran ke server setiap 3 detik sampai LUNAS atau BATAL
+  // Cek status pembayaran ke server & Midtrans setiap 3 detik sampai LUNAS atau BATAL
   useEffect(() => {
     if (!completedOrder || postCheckoutStep !== 'QRIS') return;
 
@@ -229,7 +205,6 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
           kelas: kelas.trim(),
           whatsapp: whatsapp.trim(),
           notes: notes.trim(),
-          paymentMethod: 'QRIS GoPay Merchant',
         }),
       });
 
@@ -245,10 +220,12 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
 
       clearCart();
       setRemainingSeconds(600);
+      setQrDownloaded(false);
       setCompletedOrder({
         orderCode: data.orderCode || generatedOrderCode,
         totalAmount: data.totalAmount ?? subtotal,
         expiresAt: data.expiresAt || fallbackExpiresAt,
+        qrCodeUrl: data.qrCodeUrl,
         customerName: customerName.trim(),
         npm: npm.trim(),
         kelas: kelas.trim().toUpperCase(),
@@ -265,11 +242,32 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
   };
 
   // =========================================================================
-  // LAYAR 1: KODE PESANAN, BATAS WAKTU 10 MENIT & QRIS
+  // LAYAR 1: KODE PESANAN, BATAS WAKTU 10 MENIT, QRIS MIDTRANS & UNDUH QRIS
   // =========================================================================
   if (completedOrder && postCheckoutStep === 'QRIS') {
-    const qrImageSrc = dynamicQrUrl || '/images/qris-fti-legacy.jpeg';
     const isUrgent = remainingSeconds <= 60;
+
+    const handleDownloadQris = async () => {
+      const fileName = `QRIS-FTI-LEGACY-${completedOrder.orderCode}.png`;
+      try {
+        const response = await fetch(completedOrder.qrCodeUrl);
+        const blob = await response.blob();
+        const blobUrl = URL.createObjectURL(blob);
+
+        const link = document.createElement('a');
+        link.href = blobUrl;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(blobUrl);
+      } catch {
+        window.open(completedOrder.qrCodeUrl, '_blank', 'noopener,noreferrer');
+      }
+
+      setQrDownloaded(true);
+      window.setTimeout(() => setQrDownloaded(false), 3000);
+    };
 
     return (
       <main className="mx-auto max-w-xl px-4 py-10 sm:px-6">
@@ -278,7 +276,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
             Scan QRIS untuk Membayar
           </h1>
 
-{/* Banner Countdown 10 Menit */}
+          {/* Banner Countdown 10 Menit */}
           <div
             className={`mt-4 flex items-center justify-between rounded-2xl border px-4 py-3 ${
               isUrgent
@@ -316,7 +314,7 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
             </div>
           </div>
 
-          {/* QRIS */}
+          {/* QRIS & Tombol Unduh */}
           <div className="mt-5 flex flex-col items-center rounded-2xl border border-sky-200 bg-linear-to-b from-sky-50/60 to-white p-6">
             <span className="mb-3 rounded-md bg-[#0B2D52] px-3 py-1 text-[10px] font-extrabold tracking-wider text-white uppercase">
               QRIS • FTI LEGACY
@@ -324,14 +322,43 @@ export default function CartPageClient({ user }: { user: SessionUser }) {
 
             <div className="w-64 overflow-hidden rounded-2xl border border-slate-200 bg-white p-2.5 shadow-xs">
               <img
-                src={qrImageSrc}
+                src={completedOrder.qrCodeUrl}
                 alt="QRIS FTI LEGACY"
                 className="h-auto w-full rounded-xl object-contain"
               />
             </div>
 
-            <p className="mt-3 text-[11px] text-slate-500">
-              Halaman ini otomatis beralih setelah pembayaran QRIS terverifikasi.
+            <button
+              type="button"
+              onClick={handleDownloadQris}
+              className={`mt-4 inline-flex w-64 items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-xs font-extrabold shadow-xs transition ${
+                qrDownloaded
+                  ? 'bg-emerald-600 text-white'
+                  : 'bg-[#0B2D52] text-white hover:bg-[#0F4C81]'
+              }`}
+            >
+              <svg
+                className="h-4 w-4 shrink-0"
+                fill="none"
+                viewBox="0 0 24 24"
+                stroke="currentColor"
+                strokeWidth={2.2}
+              >
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"
+                />
+              </svg>
+              {qrDownloaded ? '✓ QRIS Tersimpan' : 'Unduh Gambar QRIS'}
+            </button>
+
+            <p className="mt-2.5 max-w-xs text-[11px] leading-relaxed text-slate-500">
+              Pakai 1 perangkat? Unduh gambar QRIS di atas, lalu unggah dari galeri di aplikasi e-wallet atau m-banking.
+            </p>
+
+            <p className="mt-1.5 text-[11px] font-medium text-sky-700">
+              Halaman ini otomatis beralih setelah pembayaran terverifikasi.
             </p>
           </div>
         </div>
