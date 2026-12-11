@@ -11,7 +11,7 @@ export default function ForgotPasswordPage() {
 
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
-      {/* Panel Kiri: Branding Laut Dalam Nalasakti Abadi */}
+      {/* Panel Kiri */}
       <div className="relative hidden flex-col justify-between overflow-hidden bg-linear-to-br from-[#061A35] via-[#0F4C81] to-[#1D79AC] p-12 text-white lg:flex">
         <div
           aria-hidden="true"
@@ -53,13 +53,13 @@ export default function ForgotPasswordPage() {
         </div>
 
         <div className="relative flex items-center gap-6 text-xs text-sky-200">
-          <span>✓ Verifikasi NPM &amp; Email</span>
+          <span>✓ Verifikasi NPM, Email &amp; WA</span>
           <span>✓ Enkripsi Password</span>
           <span>✓ Aman &amp; Cepat</span>
         </div>
       </div>
 
-      {/* Panel Kanan: Form Reset Password */}
+      {/* Panel Kanan */}
       <div className="flex flex-col justify-between bg-white p-6 sm:p-12">
         <div className="flex items-center justify-between text-xs font-medium text-slate-600">
           <Link href="/login" className="hover:text-[#0F4C81]">
@@ -75,8 +75,8 @@ export default function ForgotPasswordPage() {
             Atur Ulang Password
           </h1>
           <p className="mt-1.5 text-xs text-slate-500">
-            Masukkan <strong>NPM</strong> dan <strong>Email</strong> yang
-            terdaftar pada akun Anda untuk membuat password baru.
+            Masukkan <strong>NPM</strong>, <strong>Email</strong>, dan{' '}
+            <strong>Nomor WhatsApp</strong> yang digunakan saat pendaftaran.
           </p>
 
           {state?.error && (
@@ -108,7 +108,21 @@ export default function ForgotPasswordPage() {
                 type="email"
                 name="email"
                 required
-                placeholder="nama@student.gunadarma.ac.id / Gmail"
+                placeholder="Email yang digunakan saat daftar"
+                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 block text-xs font-semibold text-slate-700">
+                Nomor WhatsApp Terdaftar *
+              </label>
+              <input
+                type="tel"
+                name="whatsapp"
+                inputMode="tel"
+                required
+                placeholder="Contoh: 0812xxxxxxxx"
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
               />
             </div>

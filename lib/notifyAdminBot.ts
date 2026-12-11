@@ -1,29 +1,11 @@
 import { db } from '../prisma/db';
 
-function detectJurusanFTI(kelas?: string | null, npm?: string | null): string {
-  const k = (kelas || '').toUpperCase();
-  if (k.includes('IA')) return 'Informatika';
-  if (k.includes('IB')) return 'Teknik Industri';
-  if (k.includes('IC')) return 'Teknik Mesin';
-  if (k.includes('ID')) return 'Teknik Elektro';
-  if (k.includes('IE')) return 'Agroteknologi';
-
-  const firstDigit = (npm || '').replace(/\D/g, '').charAt(0);
-  if (firstDigit === '5') return 'Informatika';
-  if (firstDigit === '1') return 'Teknik Industri';
-  if (firstDigit === '2') return 'Teknik Mesin';
-  if (firstDigit === '3') return 'Teknik Elektro';
-  if (firstDigit === '4') return 'Agroteknologi';
-
-  return 'Fakultas Teknologi Industri (FTI)';
-}
-
-function formatRupiah(angka: number): string {
+function formatRupiah(amount: number): string {
   return new Intl.NumberFormat('id-ID', {
     style: 'currency',
     currency: 'IDR',
     minimumFractionDigits: 0,
-  }).format(angka);
+  }).format(amount);
 }
 
 export async function notifyAdminOrderPaid(orderId: number): Promise<void> {
@@ -31,50 +13,109 @@ export async function notifyAdminOrderPaid(orderId: number): Promise<void> {
     const order = await db.orm.public.Order.where({ id: orderId }).first();
     if (!order) return;
 
-    const [orderItems, allProducts] = await Promise.all([
-      db.orm.public.OrderItem.where({ orderId: order.id }).all(),
-      db.orm.public.Product.all(),
-    ]);
+    const user = await db.orm.public.User.where({ npm: order.npm }).first();
+    const jurusan = user?.jurusan || 'Informatika';
 
-    const productMap = new Map(allProducts.map((p) => [p.id, p.name]));
+    const orderItems = await db.orm.public.OrderItem.where({
+      orderId: order.id,
+    }).all();
+
+    const itemDetails: {
+      name: string;
+      size: string;
+      quantity: number;
+      price: number;
+      subtotal: number;
+    }[] = [];
+
+    for (const item of orderItems) {
+      const product = await db.orm.public.Product.where({
+        id: item.productId,
+      }).first();
+      const productName = product?.name || `Produk #${item.productId}`;
+      itemDetails.push({
+        name: productName,
+        size: item.size || 'Standar',
+        quantity: item.quantity,
+        price: item.price,
+        subtotal: item.price * item.quantity,
+      });
+    }
 
     const itemsText =
-      orderItems.length > 0
-        ? orderItems
-            .map((item) => {
-              const prodName =
-                productMap.get(item.productId) || 'Merchandise FTI';
-              const sizeLabel = item.size ? ` (${item.size})` : '';
-              return `  - ${prodName}${sizeLabel} x${item.quantity} — ${formatRupiah(
-                item.price * item.quantity
-              )}`;
-            })
+      itemDetails.length > 0
+        ? itemDetails
+            .map(
+              (item, idx) =>
+                `${idx + 1}. ${item.name} (${item.size}) x${item.quantity} — ${formatRupiah(item.subtotal)}`
+            )
             .join('\n')
-        : '  - Detail item tidak tercatat';
-
-    const jurusan = detectJurusanFTI(order.kelas, order.npm);
-    const region = order.deliveryMethod || '-';
+        : '-';
 
     const message = [
-      '*PESANAN LUNAS — FTI LEGACY*',
+      '*PEMBAYARAN LUNAS — MERCH BEM FTI UG*',
       '',
-      `• *Kode Order:* #${order.orderCode}`,
-      `• *Nama:* ${order.customerName}`,
-      `• *NPM:* ${order.npm || '-'}`,
-      `• *Jurusan:* ${jurusan}`,
-      `• *Kelas:* ${order.kelas || '-'}`,
-      `• *Region:* ${region}`,
-      `• *Barang:*`,
+      `*No. Order:* ${order.orderCode}`,
+      `*Nama:* ${order.customerName}`,
+      `*NPM:* ${order.npm}`,
+      `*Kelas:* ${order.kelas}`,
+      `*Jurusan:* ${jurusan}`,
+      `*Region:* ${order.deliveryMethod}`,
+      `*WhatsApp Pembeli:* ${order.whatsapp}`,
+      order.notes ? `*Catatan:* ${order.notes}` : null,
+      '',
+      '*Daftar Barang yang Diorder:*',
       itemsText,
-      `• *Total Harga:* ${formatRupiah(order.totalAmount)}`,
-      `• *Status:* LUNAS ✅`,
-    ].join('\n');
+      '',
+      `*Total Pembayaran:* ${formatRupiah(order.totalAmount)}`,
+      '*Status:* LUNAS (QRIS Midtrans)',
+    ]
+      .filter((line): line is string => line !== null)
+      .join('\n');
 
-    // 1. Kirim ke WhatsApp via Fonnte API
-    const fonnteToken = process.env.FONNTE_TOKEN;
-    const adminWaNumber = process.env.ADMIN_WA_NUMBER || '081517980878';
+    const adminPhone = (process.env.ADMIN_WA_NUMBER || '').replace(/\D/g, '');
+    const customWebhookUrl = (process.env.WA_BOT_WEBHOOK_URL || '').trim();
+    const customWebhookToken = (process.env.WA_BOT_TOKEN || '').trim();
+    const fonnteToken = (
+      process.env.FONNTE_TOKEN ||
+      process.env.FONNTE ||
+      ''
+    ).trim();
 
-    if (fonnteToken && adminWaNumber) {
+    // Jalur 1: Bot WA Sendiri (Node.js / Baileys / Express Webhook)
+    if (customWebhookUrl) {
+      await fetch(customWebhookUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(customWebhookToken
+            ? { Authorization: `Bearer ${customWebhookToken}` }
+            : {}),
+        },
+        body: JSON.stringify({
+          event: 'order.paid',
+          target: adminPhone,
+          message,
+          order: {
+            orderCode: order.orderCode,
+            customerName: order.customerName,
+            npm: order.npm,
+            kelas: order.kelas,
+            jurusan,
+            region: order.deliveryMethod,
+            whatsapp: order.whatsapp,
+            notes: order.notes || '',
+            items: itemDetails,
+            totalAmount: order.totalAmount,
+            status: 'LUNAS',
+          },
+        }),
+      });
+      return;
+    }
+
+    // Jalur 2: Gateway Fonnte
+    if (fonnteToken && adminPhone) {
       await fetch('https://api.fonnte.com/send', {
         method: 'POST',
         headers: {
@@ -82,32 +123,13 @@ export async function notifyAdminOrderPaid(orderId: number): Promise<void> {
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({
-          target: adminWaNumber,
+          target: adminPhone,
           message,
           countryCode: '62',
         }),
       });
     }
-
-    // 2. Kirim ke Telegram Bot (opsional jika token diisi)
-    const telegramToken = process.env.TELEGRAM_BOT_TOKEN;
-    const telegramChatId = process.env.TELEGRAM_CHAT_ID;
-
-    if (telegramToken && telegramChatId) {
-      const telegramText = message.replace(/\*/g, '');
-      await fetch(
-        `https://api.telegram.org/bot${telegramToken}/sendMessage`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            chat_id: telegramChatId,
-            text: telegramText,
-          }),
-        }
-      );
-    }
   } catch (err) {
-    console.error('Notify admin bot error:', err);
+    console.error('notifyAdminOrderPaid error:', err);
   }
 }

@@ -26,6 +26,13 @@ async function getActionClientIp(): Promise<string> {
   return h.get('x-real-ip')?.trim() || 'unknown-ip';
 }
 
+function normalizeWaPhone(raw: string): string {
+  const digits = raw.replace(/\D/g, '');
+  if (digits.startsWith('0')) return `62${digits.slice(1)}`;
+  if (digits.startsWith('8')) return `62${digits}`;
+  return digits;
+}
+
 export async function registerStudent(
   _prevState: AuthActionState,
   formData: FormData
@@ -215,10 +222,11 @@ export async function resetPassword(
 
   const npm = String(formData.get('npm') || '').trim();
   const email = String(formData.get('email') || '').trim().toLowerCase();
+  const whatsapp = String(formData.get('whatsapp') || '').trim();
   const newPassword = String(formData.get('newPassword') || '');
   const confirmPassword = String(formData.get('confirmPassword') || '');
 
-  if (!npm || !email || !newPassword || !confirmPassword) {
+  if (!npm || !email || !whatsapp || !newPassword || !confirmPassword) {
     return { error: 'Semua kolom wajib diisi.' };
   }
 
@@ -230,15 +238,24 @@ export async function resetPassword(
     return { error: 'Konfirmasi password baru tidak cocok.' };
   }
 
+  const inputWaNormalized = normalizeWaPhone(whatsapp);
+  if (inputWaNormalized.length < 10) {
+    return { error: 'Format nomor WhatsApp tidak valid.' };
+  }
+
   let isResetSuccess = false;
 
   try {
     const user = await db.orm.public.User.where({ npm }).first();
 
-    if (!user || user.email.trim().toLowerCase() !== email) {
+    if (
+      !user ||
+      user.email.trim().toLowerCase() !== email ||
+      normalizeWaPhone(user.whatsapp) !== inputWaNormalized
+    ) {
       return {
         error:
-          'Kombinasi NPM dan Email tidak ditemukan. Periksa kembali data Anda.',
+          'Kombinasi NPM, Email, dan Nomor WhatsApp tidak cocok dengan data pendaftaran.',
       };
     }
 
