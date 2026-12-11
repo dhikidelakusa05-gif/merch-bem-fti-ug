@@ -1,6 +1,4 @@
-// lib/npmValidation.ts
-
-export const VALID_FTI_NPM_PREFIXES = [
+﻿export const VALID_FTI_NPM_PREFIXES = [
   '104',
   '114',
   '204',
