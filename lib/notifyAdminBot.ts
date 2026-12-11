@@ -8,6 +8,15 @@ function escapeHtml(text: unknown): string {
     .replace(/>/g, '&gt;');
 }
 
+function findModel(prismaAny: any, candidates: string[]) {
+  for (const name of candidates) {
+    if (prismaAny?.[name] && typeof prismaAny[name].findUnique === 'function') {
+      return prismaAny[name];
+    }
+  }
+  return null;
+}
+
 function formatOrderItems(rawItems: unknown): string {
   let itemsList: any[] | null = null;
 
@@ -31,10 +40,16 @@ function formatOrderItems(rawItems: unknown): string {
   return itemsList
     .map((item: any) => {
       const itemName =
-        item.productName || item.title || item.name || item.product?.name || 'Produk';
-      const variant = item.size || item.ukuran || item.variant;
+        item.productName ||
+        item.product_name ||
+        item.title ||
+        item.name ||
+        item.product?.name ||
+        item.product?.title ||
+        'Produk';
+      const variant = item.size || item.ukuran || item.variant || item.varian;
       const sizeText = variant ? ` (${variant})` : '';
-      const qty = item.quantity ?? item.qty ?? 1;
+      const qty = item.quantity ?? item.qty ?? item.jumlah ?? 1;
       return `• ${escapeHtml(itemName)}${escapeHtml(sizeText)} x${qty}`;
     })
     .join('\n');
@@ -54,31 +69,78 @@ export async function notifyAdminOrderPaid(orderOrId: number | string | Record<s
 
   if (typeof orderOrId === 'number' || (typeof orderOrId === 'string' && /^\d+$/.test(orderOrId))) {
     const numericId = Number(orderOrId);
-    const orderModel =
-      prismaAny.Order || prismaAny.order || prismaAny.Pesanan || prismaAny.pesanan;
+    const orderModel = findModel(prismaAny, [
+      'orders',
+      'Order',
+      'order',
+      'transactions',
+      'Transaction',
+      'pesanan',
+      'Pesanan',
+    ]);
 
-    if (orderModel && typeof orderModel.findUnique === 'function') {
+    if (orderModel) {
       try {
-        const found = await orderModel.findUnique({
-          where: { id: numericId },
-        });
-        order = (found as Record<string, any>) ?? { id: numericId };
-      } catch {
-        order = { id: numericId };
+        const found = await orderModel.findUnique({ where: { id: numericId } });
+        if (found) order = { ...found };
+      } catch (err) {
+        console.error('[Telegram Bot] Gagal query order:', err);
       }
-    } else {
-      order = { id: numericId };
     }
 
-    const itemModel =
-      prismaAny.OrderItem || prismaAny.orderItem || prismaAny.DetailPesanan;
-    if (!order.items && !order.orderItems && itemModel && typeof itemModel.findMany === 'function') {
-      try {
-        order.items = await itemModel.findMany({
-          where: { orderId: numericId },
-        });
-      } catch {
-        // Abaikan jika struktur relasi berbeda
+    if (!order.id) order.id = numericId;
+
+    // Ambil data user jika ada userId / user_id
+    const userId = order.userId ?? order.user_id;
+    if (userId && !order.user) {
+      const userModel = findModel(prismaAny, ['users', 'User', 'user']);
+      if (userModel) {
+        try {
+          order.user = await userModel.findUnique({ where: { id: userId } });
+        } catch {
+          // Abaikan jika struktur berbeda
+        }
+      }
+    }
+
+    // Ambil daftar item pesanan jika belum ada di kolom order
+    if (!order.items && !order.orderItems && !order.order_items) {
+      const itemModel = findModel(prismaAny, [
+        'orderItems',
+        'order_items',
+        'OrderItem',
+        'orderItem',
+        'items',
+        'Item',
+      ]);
+      const productModel = findModel(prismaAny, ['products', 'Product', 'product']);
+
+      if (itemModel && typeof itemModel.findMany === 'function') {
+        let fetchedItems: any[] = [];
+        try {
+          fetchedItems = await itemModel.findMany({ where: { orderId: numericId } });
+        } catch {
+          try {
+            fetchedItems = await itemModel.findMany({ where: { order_id: numericId } });
+          } catch {
+            // Abaikan
+          }
+        }
+
+        if (fetchedItems.length > 0 && productModel) {
+          for (const it of fetchedItems) {
+            const prodId = it.productId ?? it.product_id;
+            if (prodId && !it.product && !it.productName && !it.name) {
+              try {
+                it.product = await productModel.findUnique({ where: { id: prodId } });
+              } catch {
+                // Abaikan
+              }
+            }
+          }
+        }
+
+        order.items = fetchedItems;
       }
     }
   } else if (typeof orderOrId === 'string') {
@@ -87,48 +149,80 @@ export async function notifyAdminOrderPaid(orderOrId: number | string | Record<s
     order = orderOrId;
   }
 
-  const orderId =
+  const orderCode =
     order.orderCode ||
+    order.order_code ||
+    order.invoiceNumber ||
+    order.invoice_number ||
     order.orderNumber ||
+    order.order_number ||
     order.code ||
     order.midtransOrderId ||
+    order.midtrans_order_id ||
     (order.id ? `#${order.id}` : '-');
-  const nama =
+
+  const rawNama =
     order.customerName ||
+    order.customer_name ||
     order.buyerName ||
+    order.buyer_name ||
+    order.fullName ||
+    order.full_name ||
     order.name ||
     order.nama ||
     order.user?.name ||
+    order.user?.fullName ||
     '-';
+
+  const npm = order.npm || order.nim || order.user?.npm || '';
+  const kelas = order.kelas || order.className || order.class_name || order.user?.kelas || '';
+  const identitasTambahan = [npm, kelas ? `(${kelas})` : ''].filter(Boolean).join(' ');
+  const namaLengkap = identitasTambahan ? `${rawNama} — ${identitasTambahan}` : rawNama;
+
   const noHp =
     order.customerPhone ||
+    order.customer_phone ||
     order.buyerPhone ||
+    order.buyer_phone ||
     order.whatsapp ||
     order.noWa ||
+    order.no_wa ||
     order.noHp ||
+    order.no_hp ||
     order.phone ||
     order.user?.phone ||
+    order.user?.whatsapp ||
     '-';
+
   const wilayah =
-    order.region || order.wilayah || order.campus || order.kampus || '-';
+    order.region ||
+    order.wilayah ||
+    order.campus ||
+    order.kampus ||
+    order.user?.region ||
+    '-';
+
   const total = Number(
     order.totalAmount ??
+      order.total_amount ??
       order.totalPrice ??
+      order.total_price ??
       order.grossAmount ??
+      order.gross_amount ??
       order.total ??
       order.amount ??
       0
   ).toLocaleString('id-ID');
 
-  const itemsText = formatOrderItems(order.items ?? order.orderItems);
+  const itemsText = formatOrderItems(order.items ?? order.orderItems ?? order.order_items);
 
   const message = [
     '✅ <b>PESANAN BARU LUNAS — MERCH BEM FTI UG</b>',
     '',
-    `🧾 <b>Kode Order:</b> <code>${escapeHtml(orderId)}</code>`,
-    `👤 <b>Nama:</b> ${escapeHtml(nama)}`,
+    `🧾 <b>Kode Order:</b> <code>${escapeHtml(orderCode)}</code>`,
+    `👤 <b>Pembeli:</b> ${escapeHtml(namaLengkap)}`,
     `📱 <b>No. WA:</b> <code>${escapeHtml(noHp)}</code>`,
-    `📍 <b>Wilayah:</b> ${escapeHtml(wilayah)}`,
+    `📍 <b>Region:</b> ${escapeHtml(wilayah)}`,
     `💰 <b>Total Bayar:</b> Rp ${total}`,
     '',
     '📦 <b>Detail Item:</b>',
