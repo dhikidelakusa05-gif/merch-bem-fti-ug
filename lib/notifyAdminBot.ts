@@ -7,7 +7,39 @@ function escapeHtml(text: unknown): string {
     .replace(/>/g, '&gt;');
 }
 
-export async function notifyAdminBot(order: Record<string, any>) {
+function formatOrderItems(rawItems: unknown): string {
+  let itemsList: any[] | null = null;
+
+  if (Array.isArray(rawItems)) {
+    itemsList = rawItems;
+  } else if (typeof rawItems === 'string' && rawItems.trim().length > 0) {
+    try {
+      const parsed = JSON.parse(rawItems);
+      if (Array.isArray(parsed)) {
+        itemsList = parsed;
+      } else {
+        return escapeHtml(rawItems);
+      }
+    } catch {
+      return escapeHtml(rawItems);
+    }
+  }
+
+  if (!itemsList || itemsList.length === 0) return '-';
+
+  return itemsList
+    .map((item: any) => {
+      const itemName =
+        item.productName || item.title || item.name || item.product?.name || 'Produk';
+      const variant = item.size || item.ukuran || item.variant;
+      const sizeText = variant ? ` (${variant})` : '';
+      const qty = item.quantity ?? item.qty ?? 1;
+      return `• ${escapeHtml(itemName)}${escapeHtml(sizeText)} x${qty}`;
+    })
+    .join('\n');
+}
+
+export async function notifyAdminOrderPaid(order: Record<string, any>) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = process.env.TELEGRAM_CHAT_ID;
 
@@ -16,25 +48,41 @@ export async function notifyAdminBot(order: Record<string, any>) {
     return { success: false, error: 'Missing Telegram env vars' };
   }
 
-  const orderId = order.orderCode || order.code || order.orderId || order.id || '-';
-  const nama = order.customerName || order.nama || order.name || '-';
-  const noHp = order.customerPhone || order.noHp || order.whatsapp || order.phone || '-';
-  const wilayah = order.region || order.wilayah || order.campus || '-';
-  const total = Number(order.totalAmount ?? order.total ?? 0).toLocaleString('id-ID');
+  const orderId =
+    order.orderCode ||
+    order.orderNumber ||
+    order.code ||
+    order.midtransOrderId ||
+    order.id ||
+    '-';
+  const nama =
+    order.customerName ||
+    order.buyerName ||
+    order.name ||
+    order.nama ||
+    order.user?.name ||
+    '-';
+  const noHp =
+    order.customerPhone ||
+    order.buyerPhone ||
+    order.whatsapp ||
+    order.noWa ||
+    order.noHp ||
+    order.phone ||
+    order.user?.phone ||
+    '-';
+  const wilayah =
+    order.region || order.wilayah || order.campus || order.kampus || '-';
+  const total = Number(
+    order.totalAmount ??
+      order.totalPrice ??
+      order.grossAmount ??
+      order.total ??
+      order.amount ??
+      0
+  ).toLocaleString('id-ID');
 
-  let itemsText = '-';
-  if (Array.isArray(order.items) && order.items.length > 0) {
-    itemsText = order.items
-      .map((item: any) => {
-        const itemName = item.productName || item.name || item.product?.name || 'Produk';
-        const size = item.size || item.ukuran ? ` (${item.size || item.ukuran})` : '';
-        const qty = item.quantity ?? item.qty ?? 1;
-        return `• ${escapeHtml(itemName)}${escapeHtml(size)} x${qty}`;
-      })
-      .join('\n');
-  } else if (typeof order.items === 'string') {
-    itemsText = escapeHtml(order.items);
-  }
+  const itemsText = formatOrderItems(order.items ?? order.orderItems);
 
   const message = [
     '✅ <b>PESANAN BARU LUNAS — MERCH BEM FTI UG</b>',
@@ -74,4 +122,5 @@ export async function notifyAdminBot(order: Record<string, any>) {
   }
 }
 
-export default notifyAdminBot;
+export const notifyAdminBot = notifyAdminOrderPaid;
+export default notifyAdminOrderPaid;
