@@ -19,18 +19,38 @@ function formatRegion(region?: string): string {
   return map[region.toUpperCase()] || region;
 }
 
-function formatOrderItems(items: any[]): string {
-  if (!Array.isArray(items) || items.length === 0) return '-';
+function formatOrderItems(rawItems: unknown): string {
+  let itemsList: any[] = [];
 
-  return items
+  if (Array.isArray(rawItems)) {
+    itemsList = rawItems;
+  } else if (typeof rawItems === 'string' && rawItems.trim().length > 0) {
+    try {
+      const parsed = JSON.parse(rawItems);
+      if (Array.isArray(parsed)) itemsList = parsed;
+      else return escapeHtml(rawItems);
+    } catch {
+      return escapeHtml(rawItems);
+    }
+  }
+
+  if (itemsList.length === 0) return '-';
+
+  return itemsList
     .map((item: any) => {
-      const name = item.product?.name || item.productName || item.name || 'Produk';
-      const size = item.size ? ` (${item.size})` : '';
-      const qty = item.quantity ?? 1;
-      const subtotal = item.price
-        ? ` — Rp ${(Number(item.price) * Number(qty)).toLocaleString('id-ID')}`
-        : '';
-      return `• ${escapeHtml(name)}${escapeHtml(size)} x${qty}${subtotal}`;
+      const name =
+        item.product?.name ||
+        item.productName ||
+        item.title ||
+        item.name ||
+        'Produk';
+      const variant = item.size || item.ukuran || item.variant;
+      const sizeText = variant ? ` (${variant})` : '';
+      const qty = Number(item.quantity ?? item.qty ?? 1);
+      const unitPrice = Number(item.price ?? item.product?.price ?? 0);
+      const subtotal =
+        unitPrice > 0 ? ` — Rp ${(unitPrice * qty).toLocaleString('id-ID')}` : '';
+      return `• ${escapeHtml(name)}${escapeHtml(sizeText)} x${qty}${subtotal}`;
     })
     .join('\n');
 }
@@ -44,89 +64,81 @@ export async function notifyAdminOrderPaid(orderOrId: number | string | Record<s
     return { success: false, error: 'Missing Telegram env vars' };
   }
 
-  const prismaAny = db as any;
-  const orderModel = prismaAny.Order || prismaAny.order;
-  const itemModel = prismaAny.OrderItem || prismaAny.orderItem;
-  const productModel = prismaAny.Product || prismaAny.product;
-
+  const ormPublic = (db as any)?.orm?.public;
   let order: Record<string, any> | null = null;
 
   if (orderOrId && typeof orderOrId === 'object') {
     order = orderOrId;
-  } else if (orderModel) {
-    const rawStr = String(orderOrId).replace(/^#/, '').trim();
-    const isNumericSuffix = /^\d+$/.test(rawStr);
+  } else if (ormPublic?.Order) {
+    const numericId = Number(String(orderOrId).replace(/^#/, '').trim());
 
     try {
-      if (isNumericSuffix) {
-        // Cari berdasarkan akhiran nomor urut pada orderCode (contoh: "-68")
-        order = await orderModel.findFirst({
-          where: { orderCode: { endsWith: `-${rawStr}` } },
-          orderBy: { createdAt: 'desc' },
-          include: { items: { include: { product: true } } },
-        });
-      } else {
-        // Cari berdasarkan id (cuid) atau orderCode penuh
-        order =
-          (await orderModel.findUnique({
-            where: { id: rawStr },
-            include: { items: { include: { product: true } } },
-          })) ||
-          (await orderModel.findUnique({
-            where: { orderCode: rawStr },
-            include: { items: { include: { product: true } } },
-          }));
+      const allOrders = await ormPublic.Order.all();
+      if (!Number.isNaN(numericId)) {
+        order = allOrders.find((o: any) => Number(o.id) === numericId) || null;
       }
-    } catch {
-      // Fallback jika include relasi berbeda
-      if (isNumericSuffix) {
-        order = await orderModel.findFirst({
-          where: { orderCode: { endsWith: `-${rawStr}` } },
-          orderBy: { createdAt: 'desc' },
-        });
-      } else {
-        order =
-          (await orderModel.findUnique({ where: { id: rawStr } })) ||
-          (await orderModel.findUnique({ where: { orderCode: rawStr } }));
+      if (!order) {
+        const rawCode = String(orderOrId).replace(/^#/, '').trim();
+        order = allOrders.find((o: any) => String(o.orderCode) === rawCode) || null;
       }
-    }
 
-    // Ambil items secara manual jika belum ikut ter-load
-    if (order && !order.items && itemModel) {
-      const fetchedItems = await itemModel.findMany({
-        where: { orderId: order.id },
-      });
-      if (productModel) {
-        for (const it of fetchedItems) {
-          if (it.productId && !it.product) {
-            it.product = await productModel.findUnique({
-              where: { id: it.productId },
-            });
+      // Ambil detail item dari tabel OrderItem & Product jika belum ada di kolom order.items
+      if (order && !order.items && ormPublic.OrderItem) {
+        const allOrderItems = await ormPublic.OrderItem.all();
+        const matchedItems = allOrderItems.filter(
+          (it: any) => Number(it.orderId) === Number(order!.id)
+        );
+
+        if (matchedItems.length > 0 && ormPublic.Product) {
+          const allProducts = await ormPublic.Product.all();
+          for (const it of matchedItems) {
+            if (!it.product && it.productId != null) {
+              it.product = allProducts.find(
+                (p: any) => Number(p.id) === Number(it.productId) || p.id === it.productId
+              );
+            }
           }
         }
+
+        order = { ...order, items: matchedItems };
       }
-      order.items = fetchedItems;
+    } catch (err) {
+      console.error('[Telegram Bot] Gagal query db.orm.public:', err);
     }
   }
 
   const dataOrder = order ?? { orderCode: `#${orderOrId}` };
   const rawCode = String(dataOrder.orderCode || dataOrder.id || '-');
   const displayCode = rawCode.startsWith('#') ? rawCode : `#${rawCode}`;
-  const npmKelas = [dataOrder.npm, dataOrder.kelas ? `(${dataOrder.kelas})` : '']
-    .filter(Boolean)
-    .join(' ');
-  const total = Number(dataOrder.totalAmount ?? 0).toLocaleString('id-ID');
-  const itemsText = formatOrderItems(dataOrder.items || []);
+
+  const nama =
+    dataOrder.customerName ||
+    dataOrder.buyerName ||
+    dataOrder.name ||
+    '-';
+  const npm = dataOrder.npm || dataOrder.customerNpm || '';
+  const kelas = dataOrder.kelas || dataOrder.customerClass || dataOrder.className || '';
+  const npmKelas = [npm, kelas ? `(${kelas})` : ''].filter(Boolean).join(' ');
+
+  const noHp =
+    dataOrder.customerPhone ||
+    dataOrder.phone ||
+    dataOrder.buyerPhone ||
+    dataOrder.whatsapp ||
+    '-';
+
+  const total = Number(dataOrder.totalAmount ?? dataOrder.total ?? 0).toLocaleString('id-ID');
+  const itemsText = formatOrderItems(dataOrder.items);
 
   const message = [
     '✅ <b>PESANAN BARU LUNAS — MERCH BEM FTI UG</b>',
     '',
     `🧾 <b>Kode Order:</b> <code>${escapeHtml(displayCode)}</code>`,
-    `👤 <b>Pembeli:</b> ${escapeHtml(dataOrder.buyerName || '-')}`,
+    `👤 <b>Pembeli:</b> ${escapeHtml(nama)}`,
     `🎓 <b>NPM / Kelas:</b> ${escapeHtml(npmKelas || '-')}`,
-    `📱 <b>No. WA:</b> <code>${escapeHtml(dataOrder.phone || '-')}</code>`,
+    `📱 <b>No. WA:</b> <code>${escapeHtml(noHp)}</code>`,
     `📍 <b>Region:</b> ${escapeHtml(formatRegion(dataOrder.region))}`,
-    `💳 <b>Metode:</b> ${escapeHtml(dataOrder.paymentMethod || 'QRIS GoPay Merchant')}`,
+    `💳 <b>Metode:</b> ${escapeHtml(dataOrder.paymentMethod || dataOrder.paymentProof || 'QRIS')}`,
     `💰 <b>Total Bayar:</b> Rp ${total}`,
     '',
     '📦 <b>Detail Item:</b>',
