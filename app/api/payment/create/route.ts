@@ -5,6 +5,12 @@ import {
   expireStalePendingOrders,
   PAYMENT_TIMEOUT_MS,
 } from '../../../../lib/expirePendingOrders';
+import {
+  checkRateLimit,
+  getClientIp,
+  sanitizePlainText,
+  validateCheckoutBuyer,
+} from '../../../../lib/security';
 
 type CheckoutItemPayload = {
   productId: number;
@@ -41,51 +47,51 @@ function buildOrderCode(npm: string, region: string, nextSequence: number): stri
 
 export async function POST(req: NextRequest) {
   try {
+    const ip = getClientIp(req);
+    const limit = checkRateLimit(`checkout:${ip}`, 3, 5 * 60 * 1000);
+    if (!limit.allowed) {
+      return NextResponse.json(
+        {
+          error: `Terlalu banyak percobaan checkout. Coba lagi dalam ${limit.retryAfterSec} detik.`,
+        },
+        { status: 429 }
+      );
+    }
+
     await expireStalePendingOrders();
 
     const body = await req.json();
-    const {
-      items,
-      region,
-      customerName,
-      npm,
-      kelas,
-      whatsapp,
-      notes,
-    } = body as {
-      items?: CheckoutItemPayload[];
-      region?: string;
-      customerName?: string;
-      npm?: string;
-      kelas?: string;
-      whatsapp?: string;
-      notes?: string;
-    };
+    const rawItems = body?.items as CheckoutItemPayload[] | undefined;
 
-    if (!Array.isArray(items) || items.length === 0) {
+    if (!Array.isArray(rawItems) || rawItems.length === 0 || rawItems.length > 10) {
       return NextResponse.json(
-        { error: 'Keranjang belanja masih kosong.' },
+        { error: 'Jumlah jenis item di keranjang tidak valid.' },
         { status: 400 }
       );
     }
 
-    if (
-      !customerName?.trim() ||
-      !npm?.trim() ||
-      !kelas?.trim() ||
-      !whatsapp?.trim() ||
-      !region?.trim()
-    ) {
-      return NextResponse.json(
-        { error: 'Lengkapi Nama, NPM, Kelas, Region, dan No. WhatsApp.' },
-        { status: 400 }
-      );
+    const customerName = sanitizePlainText(body?.customerName, 60);
+    const npm = sanitizePlainText(body?.npm, 12);
+    const kelas = sanitizePlainText(body?.kelas, 8).toUpperCase();
+    const whatsapp = sanitizePlainText(body?.whatsapp, 16).replace(/[\s-]/g, '');
+    const region = sanitizePlainText(body?.region, 20);
+    const notes = sanitizePlainText(body?.notes, 200);
+
+    const validationError = validateCheckoutBuyer({
+      customerName,
+      npm,
+      kelas,
+      whatsapp,
+      region,
+    });
+    if (validationError) {
+      return NextResponse.json({ error: validationError }, { status: 400 });
     }
 
     const serverKey = process.env.MIDTRANS_SERVER_KEY;
     if (!serverKey) {
       return NextResponse.json(
-        { error: 'MIDTRANS_SERVER_KEY belum diatur di Vercel.' },
+        { error: 'MIDTRANS_SERVER_KEY belum diatur di server.' },
         { status: 500 }
       );
     }
@@ -102,15 +108,24 @@ export async function POST(req: NextRequest) {
 
     let totalAmount = 0;
 
-    for (const rawItem of items) {
-      const qty = Math.max(1, Math.floor(Number(rawItem.quantity) || 1));
+    for (const rawItem of rawItems) {
+      const productId = Number(rawItem.productId);
+      const qty = Math.floor(Number(rawItem.quantity));
+
+      if (!Number.isInteger(productId) || productId <= 0 || !Number.isInteger(qty) || qty < 1 || qty > 5) {
+        return NextResponse.json(
+          { error: 'Maksimal pembelian adalah 5 pcs per item.' },
+          { status: 400 }
+        );
+      }
+
       const product = await db.orm.public.Product.where({
-        id: Number(rawItem.productId),
+        id: productId,
       }).first();
 
       if (!product || !product.isActive) {
         return NextResponse.json(
-          { error: `Produk "${rawItem.name ?? 'Item'}" tidak tersedia.` },
+          { error: 'Produk yang dipilih tidak tersedia.' },
           { status: 400 }
         );
       }
@@ -124,11 +139,13 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      const cleanSize = sanitizePlainText(rawItem.size || 'Standar', 15) || 'Standar';
+
       totalAmount += product.price * qty;
       verifiedItems.push({
         productId: product.id,
         name: product.name,
-        size: (rawItem.size || 'Standar').trim(),
+        size: cleanSize,
         quantity: qty,
         price: product.price,
         currentStock: product.stock,
@@ -138,7 +155,7 @@ export async function POST(req: NextRequest) {
 
     const existingOrders = await db.orm.public.Order.all();
     const maxId = existingOrders.reduce((max, o) => (o.id > max ? o.id : max), 0);
-    const orderCode = buildOrderCode(npm.trim(), region.trim(), maxId + 1);
+    const orderCode = buildOrderCode(npm, region, maxId + 1);
 
     const isProduction = process.env.MIDTRANS_IS_PRODUCTION === 'true';
     const midtransBaseUrl = isProduction
@@ -160,8 +177,8 @@ export async function POST(req: NextRequest) {
           gross_amount: totalAmount,
         },
         customer_details: {
-          first_name: customerName.trim(),
-          phone: whatsapp.trim(),
+          first_name: customerName,
+          phone: whatsapp,
         },
         item_details: verifiedItems.map((item) => ({
           id: String(item.productId),
@@ -184,12 +201,11 @@ export async function POST(req: NextRequest) {
       : null;
 
     if (!chargeRes.ok || !qrAction?.url) {
-      console.error('Midtrans QRIS charge failed:', chargeData);
       return NextResponse.json(
         {
           error:
             chargeData.status_message ||
-            'Channel QRIS Midtrans Production masih menunggu aktivasi (1-3 hari kerja).',
+            'Channel QRIS Midtrans Production masih menunggu aktivasi.',
         },
         { status: 502 }
       );
@@ -197,12 +213,12 @@ export async function POST(req: NextRequest) {
 
     const createdOrder = await db.orm.public.Order.create({
       orderCode,
-      customerName: customerName.trim(),
-      npm: npm.trim(),
-      kelas: kelas.trim().toUpperCase(),
-      whatsapp: whatsapp.trim(),
-      deliveryMethod: `Region ${region.trim()}`,
-      notes: notes?.trim() ? notes.trim() : null,
+      customerName,
+      npm,
+      kelas,
+      whatsapp,
+      deliveryMethod: `Region ${region}`,
+      notes: notes || null,
       totalAmount,
       status: 'PENDING',
       paymentProof: qrAction.url,
@@ -241,7 +257,7 @@ export async function POST(req: NextRequest) {
   } catch (err) {
     console.error('Create order error:', err);
     return NextResponse.json(
-      { error: 'Terjadi kesalahan saat menyimpan pesanan.' },
+      { error: 'Terjadi kesalahan saat memproses pesanan.' },
       { status: 500 }
     );
   }

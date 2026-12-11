@@ -3,15 +3,23 @@ import { revalidatePath } from 'next/cache';
 import { db } from '../../../../prisma/db';
 import { expireStalePendingOrders } from '../../../../lib/expirePendingOrders';
 import { notifyAdminOrderPaid } from '../../../../lib/notifyAdminBot';
+import { checkRateLimit, getClientIp } from '../../../../lib/security';
 
 export async function GET(req: NextRequest) {
+  const ip = getClientIp(req);
+  const limit = checkRateLimit(`status:${ip}`, 40, 60 * 1000);
+  if (!limit.allowed) {
+    return NextResponse.json({ error: 'Too many requests' }, { status: 429 });
+  }
+
   await expireStalePendingOrders();
 
   const orderCode = String(
     req.nextUrl.searchParams.get('orderCode') || ''
   ).trim();
-  if (!orderCode) {
-    return NextResponse.json({ error: 'orderCode required' }, { status: 400 });
+
+  if (!/^\d{8}-\d{3}[A-Z]{3}-\d{1,6}$/.test(orderCode)) {
+    return NextResponse.json({ error: 'Invalid orderCode' }, { status: 400 });
   }
 
   const order = await db.orm.public.Order.where({ orderCode }).first();
@@ -27,7 +35,6 @@ export async function GET(req: NextRequest) {
     });
   }
 
-  // Fallback langsung tanya ke server Midtrans jika webhook terlambat masuk
   const serverKey = process.env.MIDTRANS_SERVER_KEY;
   if (serverKey) {
     try {
