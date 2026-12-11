@@ -1,10 +1,11 @@
 'use server';
 
 import bcrypt from 'bcryptjs';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { db } from '../prisma/db';
 import { signSession } from '../lib/session';
+import { checkRateLimit } from '../lib/security';
 
 export type AuthActionState = {
   error?: string;
@@ -18,10 +19,25 @@ const ALLOWED_JURUSAN = [
   'Agroteknologi',
 ] as const;
 
+async function getActionClientIp(): Promise<string> {
+  const h = await headers();
+  const forwarded = h.get('x-forwarded-for');
+  if (forwarded) return forwarded.split(',')[0].trim();
+  return h.get('x-real-ip')?.trim() || 'unknown-ip';
+}
+
 export async function registerStudent(
   _prevState: AuthActionState,
   formData: FormData
 ): Promise<AuthActionState> {
+  const ip = await getActionClientIp();
+  const limit = checkRateLimit(`register:${ip}`, 5, 5 * 60 * 1000);
+  if (!limit.allowed) {
+    return {
+      error: `Terlalu banyak percobaan pendaftaran. Coba lagi dalam ${limit.retryAfterSec} detik.`,
+    };
+  }
+
   const name = String(formData.get('name') || '').trim();
   const email = String(formData.get('email') || '').trim().toLowerCase();
   const npm = String(formData.get('npm') || '').trim();
@@ -114,6 +130,14 @@ export async function loginStudent(
   _prevState: AuthActionState,
   formData: FormData
 ): Promise<AuthActionState> {
+  const ip = await getActionClientIp();
+  const limit = checkRateLimit(`login:${ip}`, 6, 5 * 60 * 1000);
+  if (!limit.allowed) {
+    return {
+      error: `Terlalu banyak percobaan login. Coba lagi dalam ${limit.retryAfterSec} detik.`,
+    };
+  }
+
   const npm = String(formData.get('npm') || '').trim();
   const password = String(formData.get('password') || '');
   const rawRedirect = String(formData.get('redirectTo') || '').trim();
@@ -134,7 +158,7 @@ export async function loginStudent(
     if (!user) {
       return {
         error:
-          'NPM tidak ditemukan. Pastikan NPM benar atau daftar akun terlebih dahulu.',
+          'NPM tidak ditemukan. Pastikan mengisi angka NPM dengan benar.',
       };
     }
 
@@ -181,6 +205,14 @@ export async function resetPassword(
   _prevState: AuthActionState,
   formData: FormData
 ): Promise<AuthActionState> {
+  const ip = await getActionClientIp();
+  const limit = checkRateLimit(`reset-pw:${ip}`, 5, 5 * 60 * 1000);
+  if (!limit.allowed) {
+    return {
+      error: `Terlalu banyak percobaan reset password. Coba lagi dalam ${limit.retryAfterSec} detik.`,
+    };
+  }
+
   const npm = String(formData.get('npm') || '').trim();
   const email = String(formData.get('email') || '').trim().toLowerCase();
   const newPassword = String(formData.get('newPassword') || '');

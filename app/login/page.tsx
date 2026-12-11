@@ -69,9 +69,17 @@ function LoginFormContent() {
         </div>
 
         <div>
-          <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-            Password *
-          </label>
+          <div className="mb-1.5 flex items-center justify-between">
+            <label className="block text-xs font-semibold text-slate-700">
+              Password *
+            </label>
+            <Link
+              href="/lupa-password"
+              className="text-xs font-semibold text-[#0F4C81] hover:text-sky-600"
+            >
+              Lupa password?
+            </Link>
+          </div>
           <div className="relative">
             <input
               type={showPassword ? 'text' : 'password'}
@@ -188,12 +196,6 @@ export default function StudentLoginPage() {
           <span>
             Kabinet Nalasakti Abadi — BEM FTI Universitas Gunadarma
           </span>
-          <Link
-            href="/admin/login"
-            className="text-slate-400 underline hover:text-[#0F4C81]"
-          >
-            Portal Pengurus / Admin
-          </Link>
         </div>
       </div>
     </div>

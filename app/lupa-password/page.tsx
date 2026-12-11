@@ -6,7 +6,8 @@ import { resetPassword } from '../authActions';
 
 export default function ForgotPasswordPage() {
   const [state, formAction, isPending] = useActionState(resetPassword, null);
-  const [showPassword, setShowPassword] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
@@ -32,8 +33,8 @@ export default function ForgotPasswordPage() {
 
         <div className="relative max-w-md space-y-6">
           <blockquote className="text-3xl leading-snug font-bold tracking-tight">
-            “Atur ulang kata sandi menggunakan NPM dan email terdaftar tanpa
-            kehilangan riwayat pesanan Anda.”
+            “Belanja atribut resmi FTI lebih mudah, pembayaran aman, pengambilan
+            praktis di 4 region kampus.”
           </blockquote>
 
           <div className="flex items-center gap-3">
@@ -52,30 +53,30 @@ export default function ForgotPasswordPage() {
         </div>
 
         <div className="relative flex items-center gap-6 text-xs text-sky-200">
-          <span>✓ Tetap Pakai NPM Sama</span>
-          <span>✓ Verifikasi Email</span>
-          <span>✓ Riwayat Pesanan Aman</span>
+          <span>✓ Verifikasi NPM &amp; Email</span>
+          <span>✓ Enkripsi Password</span>
+          <span>✓ Aman &amp; Cepat</span>
         </div>
       </div>
 
-      {/* Panel Kanan: Form Lupa Password */}
+      {/* Panel Kanan: Form Reset Password */}
       <div className="flex flex-col justify-between bg-white p-6 sm:p-12">
         <div className="flex items-center justify-between text-xs font-medium text-slate-600">
           <Link href="/login" className="hover:text-[#0F4C81]">
             ← Kembali ke Login
           </Link>
-          <Link href="/register" className="hover:text-[#0F4C81]">
-            Buat Akun
+          <Link href="/" className="hover:text-[#0F4C81]">
+            Beranda
           </Link>
         </div>
 
         <div className="mx-auto w-full max-w-sm">
           <h1 className="text-2xl font-extrabold tracking-tight text-[#071E3D]">
-            Reset Password Mahasiswa
+            Atur Ulang Password
           </h1>
           <p className="mt-1.5 text-xs text-slate-500">
-            Masukkan NPM dan email yang terdaftar pada akun Anda, lalu buat
-            password baru.
+            Masukkan <strong>NPM</strong> dan <strong>Email</strong> yang
+            terdaftar pada akun Anda untuk membuat password baru.
           </p>
 
           {state?.error && (
@@ -94,7 +95,7 @@ export default function ForgotPasswordPage() {
                 name="npm"
                 inputMode="numeric"
                 required
-                placeholder="Masukkan NPM Anda (contoh: 50424xxx)"
+                placeholder="Masukkan angka NPM (contoh: 50425xxx)"
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
               />
             </div>
@@ -107,7 +108,7 @@ export default function ForgotPasswordPage() {
                 type="email"
                 name="email"
                 required
-                placeholder="nama@email.com"
+                placeholder="nama@student.gunadarma.ac.id / Gmail"
                 className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
               />
             </div>
@@ -118,35 +119,44 @@ export default function ForgotPasswordPage() {
               </label>
               <div className="relative">
                 <input
-                  type={showPassword ? 'text' : 'password'}
+                  type={showNewPassword ? 'text' : 'password'}
                   name="newPassword"
-                  required
                   minLength={6}
+                  required
                   placeholder="Minimal 6 karakter"
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 pr-16 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
                 />
                 <button
                   type="button"
-                  onClick={() => setShowPassword((v) => !v)}
+                  onClick={() => setShowNewPassword((v) => !v)}
                   className="absolute top-1/2 right-3 -translate-y-1/2 text-xs font-medium text-slate-400 hover:text-sky-700"
                 >
-                  {showPassword ? 'Tutup' : 'Lihat'}
+                  {showNewPassword ? 'Tutup' : 'Lihat'}
                 </button>
               </div>
             </div>
 
             <div>
               <label className="mb-1.5 block text-xs font-semibold text-slate-700">
-                Ulangi Password Baru *
+                Konfirmasi Password Baru *
               </label>
-              <input
-                type={showPassword ? 'text' : 'password'}
-                name="confirmPassword"
-                required
-                minLength={6}
-                placeholder="Ketik ulang password baru"
-                className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
-              />
+              <div className="relative">
+                <input
+                  type={showConfirmPassword ? 'text' : 'password'}
+                  name="confirmPassword"
+                  minLength={6}
+                  required
+                  placeholder="Ulangi password baru"
+                  className="w-full rounded-xl border border-slate-300 px-3.5 py-2.5 pr-16 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowConfirmPassword((v) => !v)}
+                  className="absolute top-1/2 right-3 -translate-y-1/2 text-xs font-medium text-slate-400 hover:text-sky-700"
+                >
+                  {showConfirmPassword ? 'Tutup' : 'Lihat'}
+                </button>
+              </div>
             </div>
 
             <button
@@ -159,7 +169,7 @@ export default function ForgotPasswordPage() {
           </form>
 
           <p className="mt-6 text-center text-xs text-slate-500">
-            Sudah ingat password Anda?{' '}
+            Ingat password Anda?{' '}
             <Link
               href="/login"
               className="font-bold text-[#0F4C81] hover:text-sky-600"
@@ -169,8 +179,10 @@ export default function ForgotPasswordPage() {
           </p>
         </div>
 
-        <div className="text-center text-[11px] text-slate-400">
-          Kabinet Nalasakti Abadi — BEM FTI Universitas Gunadarma
+        <div className="flex flex-col items-center gap-1 text-center text-[11px] text-slate-400">
+          <span>
+            Kabinet Nalasakti Abadi — BEM FTI Universitas Gunadarma
+          </span>
         </div>
       </div>
     </div>
