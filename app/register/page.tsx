@@ -1,8 +1,9 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useActionState, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { registerStudent } from '../authActions';
+import { validateFtiNpm } from '../../lib/npmValidation';
 
 const JURUSAN_FTI = [
   'Informatika',
@@ -14,6 +15,23 @@ const JURUSAN_FTI = [
 
 export default function StudentRegisterPage() {
   const [state, formAction, isPending] = useActionState(registerStudent, null);
+  const [npm, setNpm] = useState('');
+  const [clientError, setClientError] = useState<string | null>(null);
+
+  const handleSubmit = (e: FormEvent<HTMLFormElement>) => {
+    const npmCheck = validateFtiNpm(npm);
+    if (!npmCheck.valid) {
+      e.preventDefault();
+      setClientError(
+        npmCheck.error ||
+          'NPM tidak sesuai dengan jurusan di Fakultas Teknologi Industri (FTI) Universitas Gunadarma.'
+      );
+      return;
+    }
+    setClientError(null);
+  };
+
+  const errorMessage = clientError || state?.error;
 
   return (
     <div className="grid min-h-screen lg:grid-cols-2">
@@ -77,13 +95,17 @@ export default function StudentRegisterPage() {
             Lengkapi data mahasiswa FTI UG untuk memesan merchandise resmi.
           </p>
 
-          {state?.error && (
+          {errorMessage && (
             <div className="mt-4 rounded-xl bg-red-50 px-4 py-2.5 text-xs font-medium text-red-700">
-              {state.error}
+              {errorMessage}
             </div>
           )}
 
-          <form action={formAction} className="mt-5 space-y-3.5">
+          <form
+            action={formAction}
+            onSubmit={handleSubmit}
+            className="mt-5 space-y-3.5"
+          >
             <div>
               <label className="mb-1 block text-xs font-semibold text-slate-700">
                 Nama Lengkap *
@@ -126,6 +148,16 @@ export default function StudentRegisterPage() {
                 <input
                   type="text"
                   name="npm"
+                  inputMode="numeric"
+                  maxLength={8}
+                  value={npm}
+                  onChange={(e) => {
+                    const digitsOnly = e.target.value
+                      .replace(/\D/g, '')
+                      .slice(0, 8);
+                    setNpm(digitsOnly);
+                    if (clientError) setClientError(null);
+                  }}
                   required
                   placeholder="50424xxx"
                   className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm text-slate-900 focus:border-sky-500 focus:outline-none"

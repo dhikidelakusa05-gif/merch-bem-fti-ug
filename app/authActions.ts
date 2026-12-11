@@ -6,6 +6,7 @@ import { redirect } from 'next/navigation';
 import { db } from '../prisma/db';
 import { signSession } from '../lib/session';
 import { checkRateLimit } from '../lib/security';
+import { validateFtiNpm } from '../lib/npmValidation';
 
 export type AuthActionState = {
   error?: string;
@@ -59,6 +60,11 @@ export async function registerStudent(
 
   if (!ALLOWED_JURUSAN.includes(jurusan as (typeof ALLOWED_JURUSAN)[number])) {
     return { error: 'Silakan pilih jurusan FTI yang tersedia pada daftar.' };
+  }
+
+  const npmCheck = validateFtiNpm(npm);
+  if (!npmCheck.valid) {
+    return { error: npmCheck.error };
   }
 
   if (password.length < 6) {
