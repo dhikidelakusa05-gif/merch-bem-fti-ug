@@ -8,15 +8,25 @@ function escapeHtml(text: unknown): string {
     .replace(/>/g, '&gt;');
 }
 
-function formatRegion(region?: string): string {
-  if (!region) return '-';
+function resolveRegion(dataOrder: Record<string, any>, rawCode: string): string {
+  const rawRegion =
+    dataOrder.region ||
+    dataOrder.customerRegion ||
+    dataOrder.campusRegion ||
+    dataOrder.campus ||
+    dataOrder.wilayah ||
+    rawCode.match(/(DPK|KLM|CGK|KRC)/i)?.[1] ||
+    '';
+
+  if (!rawRegion) return '-';
+
   const map: Record<string, string> = {
     DPK: 'Region Depok (DPK)',
     KLM: 'Region Kalimalang (KLM)',
     CGK: 'Region Cengkareng (CGK)',
     KRC: 'Region Karawaci (KRC)',
   };
-  return map[region.toUpperCase()] || region;
+  return map[String(rawRegion).trim().toUpperCase()] || String(rawRegion);
 }
 
 function formatOrderItems(rawItems: unknown): string {
@@ -82,7 +92,6 @@ export async function notifyAdminOrderPaid(orderOrId: number | string | Record<s
         order = allOrders.find((o: any) => String(o.orderCode) === rawCode) || null;
       }
 
-      // Ambil detail item dari tabel OrderItem & Product jika belum ada di kolom order.items
       if (order && !order.items && ormPublic.OrderItem) {
         const allOrderItems = await ormPublic.OrderItem.all();
         const matchedItems = allOrderItems.filter(
@@ -127,6 +136,7 @@ export async function notifyAdminOrderPaid(orderOrId: number | string | Record<s
     dataOrder.whatsapp ||
     '-';
 
+  const regionText = resolveRegion(dataOrder, rawCode);
   const total = Number(dataOrder.totalAmount ?? dataOrder.total ?? 0).toLocaleString('id-ID');
   const itemsText = formatOrderItems(dataOrder.items);
 
@@ -137,7 +147,7 @@ export async function notifyAdminOrderPaid(orderOrId: number | string | Record<s
     `👤 <b>Pembeli:</b> ${escapeHtml(nama)}`,
     `🎓 <b>NPM / Kelas:</b> ${escapeHtml(npmKelas || '-')}`,
     `📱 <b>No. WA:</b> <code>${escapeHtml(noHp)}</code>`,
-    `📍 <b>Region:</b> ${escapeHtml(formatRegion(dataOrder.region))}`,
+    `📍 <b>Region:</b> ${escapeHtml(regionText)}`,
     `💳 <b>Metode:</b> ${escapeHtml(dataOrder.paymentMethod || dataOrder.paymentProof || 'QRIS')}`,
     `💰 <b>Total Bayar:</b> Rp ${total}`,
     '',
