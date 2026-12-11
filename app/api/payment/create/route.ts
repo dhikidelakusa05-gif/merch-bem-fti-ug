@@ -6,6 +6,7 @@ import {
   PAYMENT_TIMEOUT_MS,
 } from '../../../../lib/expirePendingOrders';
 import { checkRateLimit } from '../../../../lib/security';
+import { generateLockedQrisDataUrl } from '../../../../lib/dynamicQris';
 
 type CheckoutItemPayload = {
   productId: number;
@@ -272,7 +273,12 @@ export async function POST(req: NextRequest) {
     }
 
     if (!resolvedQrUrl && useDemoFallback) {
-      resolvedQrUrl = '/images/qris-fti-legacy.jpeg';
+      try {
+        resolvedQrUrl = await generateLockedQrisDataUrl(totalAmount);
+      } catch (qrErr) {
+        console.error('Dynamic QRIS generation error:', qrErr);
+        resolvedQrUrl = '/images/qris-fti-legacy.jpeg';
+      }
     }
 
     if (!resolvedQrUrl) {
