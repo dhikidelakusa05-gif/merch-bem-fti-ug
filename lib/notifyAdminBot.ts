@@ -1,4 +1,5 @@
 // lib/notifyAdminBot.ts
+import { db } from '../prisma/db';
 
 function escapeHtml(text: unknown): string {
   return String(text ?? '-')
@@ -39,7 +40,7 @@ function formatOrderItems(rawItems: unknown): string {
     .join('\n');
 }
 
-export async function notifyAdminOrderPaid(order: Record<string, any>) {
+export async function notifyAdminOrderPaid(orderOrId: number | string | Record<string, any>) {
   const token = process.env.TELEGRAM_BOT_TOKEN;
   const chatId = process.env.TELEGRAM_CHAT_ID;
 
@@ -48,13 +49,50 @@ export async function notifyAdminOrderPaid(order: Record<string, any>) {
     return { success: false, error: 'Missing Telegram env vars' };
   }
 
+  let order: Record<string, any> = {};
+  const prismaAny = db as any;
+
+  if (typeof orderOrId === 'number' || (typeof orderOrId === 'string' && /^\d+$/.test(orderOrId))) {
+    const numericId = Number(orderOrId);
+    const orderModel =
+      prismaAny.Order || prismaAny.order || prismaAny.Pesanan || prismaAny.pesanan;
+
+    if (orderModel && typeof orderModel.findUnique === 'function') {
+      try {
+        const found = await orderModel.findUnique({
+          where: { id: numericId },
+        });
+        order = (found as Record<string, any>) ?? { id: numericId };
+      } catch {
+        order = { id: numericId };
+      }
+    } else {
+      order = { id: numericId };
+    }
+
+    const itemModel =
+      prismaAny.OrderItem || prismaAny.orderItem || prismaAny.DetailPesanan;
+    if (!order.items && !order.orderItems && itemModel && typeof itemModel.findMany === 'function') {
+      try {
+        order.items = await itemModel.findMany({
+          where: { orderId: numericId },
+        });
+      } catch {
+        // Abaikan jika struktur relasi berbeda
+      }
+    }
+  } else if (typeof orderOrId === 'string') {
+    order = { orderCode: orderOrId };
+  } else if (orderOrId && typeof orderOrId === 'object') {
+    order = orderOrId;
+  }
+
   const orderId =
     order.orderCode ||
     order.orderNumber ||
     order.code ||
     order.midtransOrderId ||
-    order.id ||
-    '-';
+    (order.id ? `#${order.id}` : '-');
   const nama =
     order.customerName ||
     order.buyerName ||
