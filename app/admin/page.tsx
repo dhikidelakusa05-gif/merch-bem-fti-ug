@@ -42,10 +42,7 @@ export default async function AdminPage() {
   const productNameMap = new Map(rawProducts.map((p) => [p.id, p.name]));
 
   const orders: AdminOrderRecord[] = rawOrders
-    .filter(
-      (o) =>
-        o.status === 'PENDING' || o.status === 'LUNAS' || o.status === 'RETUR'
-    )
+    .filter((o) => o.status === 'LUNAS' || o.status === 'RETUR')
     .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
     .map((o) => {
       const wibParts = new Intl.DateTimeFormat('en-CA', {
